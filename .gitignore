@@ -17,7 +17,8 @@ build/
 /server/test_results/
 /server/seedAdmin.js
 coverage/
-
+/server/generate-keys.js
+/server/jest.config.js
 # OS & Editor files
 .DS_Store
 Thumbs.db

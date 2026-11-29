@@ -36,21 +36,19 @@ const sendUserResponse = (res, user, status = 200) => {
   });
 };
 
-// ─── REGISTER (bootstrap only) ───
-// Works only while there are zero users, and never in production: create the first admin with
-// scripts/createAdmin.js instead, so nobody can claim an empty system from the internet.
+// ─── REGISTER ───
 exports.register = asyncHandler(async (req, res) => {
-  if (IS_PROD) {
-    throwError('Registration is disabled. Create the admin with the seed script.', 403);
+  // Allow only the very first user (CEO) to register, even in production.
+  // Once 1 user exists in the database, registration locks permanently.
+  if ((await User.countDocuments()) > 0) {
+    throwError('Registration is disabled. Only the primary CEO account can register.', 403);
   }
 
   const fullName = str(req.body?.fullName).trim();
   const email = str(req.body?.email).toLowerCase().trim();
   const password = str(req.body?.password);
 
-  if ((await User.countDocuments()) > 0) {
-    throwError('Registration is disabled. Only the admin account is allowed.', 403);
-  }
+  
   if (!fullName || !email || !password) throwError('All fields are required', 400);
   if (!email.includes('@')) throwError('Enter a valid email address', 400);
   if (password.length < 8 || password.length > 72) {

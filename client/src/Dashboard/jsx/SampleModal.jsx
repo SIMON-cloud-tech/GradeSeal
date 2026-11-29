@@ -1,8 +1,9 @@
-// src/Components/Dashboard/jsx/SampleModal.jsx
-// NOTE: BatchesManage.jsx imports './SampleModal.jsx', so this file must sit in the same
-// folder as BatchesManage.jsx (jsx/). If you keep it in jsx/modals/, change that import
-// to './modals/SampleModal.jsx' and check the CSS path below.
-
+// src/Components/Dashboard/jsx/SampleModal.jsx this serves the 
+// batchmanage.jsx file and is used to record the results of a sampled bag. 
+// It is a modal that pops up when the user clicks the "Sample" button on a batch. 
+// The modal allows the user to enter the measured values for each parameter,
+//  upload a photo, and add comments. It also shows ticks or crosses 
+// based on whether the measured values are within the client and government specifications.
 import { useState, useMemo } from 'react';
 import { FiX, FiCheckCircle, FiAlertCircle, FiCamera } from 'react-icons/fi';
 import '../css/Modal.css'; // Make sure this matches your CSS file name
@@ -29,20 +30,47 @@ const hasValue = (v) => v !== undefined && v !== null && v !== '';
 
 // A spec only counts if it actually has something to compare against
 function hasSpec(spec, kind) {
+  if (!spec) return false;
+  if (Array.isArray(spec)) return spec.length > 0;
   if (kind === 'enum' || kind === 'text') return hasValue(spec);
-  return !!spec && (hasValue(spec.min) || hasValue(spec.max));
+  return hasValue(spec.min) || hasValue(spec.max);
 }
 
 // Same rules as the backend (case-insensitive for enum/text). The backend is the real judge.
 function checkLimit(val, spec, kind) {
-  if (!hasSpec(spec, kind) || !hasValue(val)) return true;
-  if (kind === 'enum' || kind === 'text') {
-    return String(spec).trim().toLowerCase() === String(val).trim().toLowerCase();
+  if (!hasSpec(spec, kind) || val === '' || val === null) return true;
+  if (kind === 'enum') {
+    return spec.toString().trim().toLowerCase() === val.toString().trim().toLowerCase();
   }
+
+  
+  if (kind === 'text') {
+    // 1. Handle Array format (New multi-color specs)
+    if (Array.isArray(spec)) {
+      if (spec.length === 0) return true;
+      
+      // Split what the user typed (e.g. "Amber, Glassy") into ["amber", "glassy"]
+      const userColors = val.toString().split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const allowedColors = spec.map(s => s.trim().toLowerCase());
+      
+      // Pass if AT LEAST ONE of the user's colors matches the allowed list
+      return userColors.some(color => allowedColors.includes(color));
+    }
+    
+    // 2. Handle String format (Old single-color specs)
+    return spec.toString().trim().toLowerCase() === val.toString().trim().toLowerCase();
+  }
+  
+  // Numeric ranges
   const num = parseFloat(val);
-  if (Number.isNaN(num)) return false;
-  if (hasValue(spec.min) && num < parseFloat(spec.min)) return false;
-  if (hasValue(spec.max) && num > parseFloat(spec.max)) return false;
+  if (isNaN(num)) return false;
+  
+  const min = spec.min !== '' && spec.min != null ? parseFloat(spec.min) : null;
+  const max = spec.max !== '' && spec.max != null ? parseFloat(spec.max) : null;
+  
+  if (min !== null && num < min) return false;
+  if (max !== null && num > max) return false;
+  
   return true;
 }
 
@@ -59,20 +87,36 @@ const SampleModal = ({ batch, onClose, onSave }) => {
   }), [batch]);
 
   // 2. Live comparison against both specs (for the ticks only; the server re-checks on save)
-  const comparisons = useMemo(() => {
+    const comparisons = useMemo(() => {
     const results = {};
-    let allPassed = true;
-    PARAM_FIELDS.forEach((field) => {
+    let allClientPassed = true;
+    let allGovPassed = true;
+
+      PARAM_FIELDS.forEach(field => {
       const val = formData[field.key];
-      const hasClientSpec = hasSpec(clientSpec[field.key], field.kind);
-      const hasGovSpec = hasSpec(govStandard[field.key], field.kind);
-      const client = checkLimit(val, clientSpec[field.key], field.kind);
-      const gov = checkLimit(val, govStandard[field.key], field.kind);
-      results[field.key] = { client, gov, hasClientSpec, hasGovSpec };
-      if (hasClientSpec && !client) allPassed = false;
-      if (hasGovSpec && !gov) allPassed = false;
+      const clientPass = checkLimit(val, clientSpec[field.key], field.kind);
+      const govPass = checkLimit(val, govStandard[field.key], field.kind);
+
+      const hasClient = hasSpec(clientSpec[field.key], field.kind);
+      const hasGov = hasSpec(govStandard[field.key], field.kind);
+
+      results[field.key] = { 
+        client: clientPass, 
+        gov: govPass, 
+        hasClientSpec: hasClient, 
+        hasGovSpec: hasGov 
+      };
+      if (hasClient && !clientPass) allClientPassed = false;
+      if (hasGov && !govPass) allGovPassed = false;
     });
-    return { results, overallPass: allPassed };
+
+    // ALLOW SAVE IF AT LEAST ONE PASSES
+    const overallPass = allClientPassed || allGovPassed;
+    
+    // Check for discrepancy (passes one, fails the other)
+    const hasDiscrepancy = (allClientPassed && !allGovPassed) || (!allClientPassed && allGovPassed);
+
+    return { results, overallPass, hasDiscrepancy };
   }, [formData, clientSpec, govStandard]);
 
   const handleChange = (e) => {
@@ -94,7 +138,7 @@ const SampleModal = ({ batch, onClose, onSave }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!batch.sampledBagId) { setError('No bag has been drawn for this batch. Close this window and click Sample again.'); return; }
-    if (!comparisons.overallPass) { setError('Cannot save: One or more parameters are outside specs.'); return; }
+    if (!comparisons.overallPass) { setError('Cannot save:  The sample failed BOTH Client and Government specs.'); return; }
 
     setIsSaving(true);
     setError('');
@@ -118,7 +162,8 @@ const SampleModal = ({ batch, onClose, onSave }) => {
 
       const res = await fetch(`${BATCH_API}/${batch._id}/sample`, {
         method: 'POST',
-        body: data, // No headers: the browser sets multipart/form-data itself
+        body: data, 
+        credentials: 'include'
       });
 
       if (!res.ok) {
@@ -157,6 +202,17 @@ const SampleModal = ({ batch, onClose, onSave }) => {
 
           <div className="sm-body">
             {error && <div className="sm-error-banner">{error}</div>}
+
+          {comparisons.hasDiscrepancy && (
+           <div className="sm-error-banner" 
+           style={{ 
+            backgroundColor: '#fef3c7',
+            color: '#92400e', 
+            borderColor: '#f59e0b' 
+            }}>
+           Note: This sample passes one specification but fails the other. It will be flagged for review.
+           </div>
+           )}
 
             {/* Bag ID: drawn by the server when Sample was clicked, read-only here */}
             <div className="sm-group">

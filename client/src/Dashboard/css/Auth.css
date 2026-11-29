@@ -1,7 +1,6 @@
 /* ──────────────────────────────────────────────────────────────
    src/Components/Dashboard/css/Auth.css
    GradeSeal — Authentication Page
-   Relies on global tokens from src/index.css
    ────────────────────────────────────────────────────────────── */
 
 .auth {
@@ -16,8 +15,8 @@
 
 .auth-left {
   flex: 1;
-  /* Deep green gradient in light mode, glassy green in dark mode */
-  background: linear-gradient(135deg, var(--gs-green-900) 0%, var(--gs-green-800) 100%);
+  /* Use a solid deep green or dark gradient to ensure contrast */
+  background: linear-gradient(135deg, #0f1720 0%, #15803d 100%);
   color: #ffffff;
   display: flex;
   flex-direction: column;
@@ -27,10 +26,6 @@
   text-align: center;
 }
 
-[data-theme="dark"] .auth-left {
-  background: linear-gradient(135deg, #0b1410 0%, #16211b 100%);
-}
-
 /* ── Logo container ── */
 .logo-container {
   width: 140px;
@@ -38,6 +33,7 @@
   margin-bottom: 2rem;
   border-radius: 50%;
   background: rgba(224, 165, 70, 0.15); /* Subtle amber glow */
+  border: 1px solid rgba(224, 165, 70, 0.3);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -57,7 +53,8 @@
 
 .auth-left h1 {
   font-size: 2.5rem;
-  color: var(--gs-accent); /* Green in light, Amber in dark */
+  /* Use amber to contrast against the dark green background */
+  color: #e0a546; 
   margin-bottom: 1rem;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -65,18 +62,15 @@
 
 .auth-left p {
   font-size: 1.1rem;
-  color: var(--gs-green-100);
+  color: #e2e8f0; /* Light gray for readability */
   max-width: 400px;
   line-height: 1.6;
-}
-
-[data-theme="dark"] .auth-left p {
-  color: var(--gs-text-muted);
 }
 
 .auth-tagline {
   margin-top: 1.5rem;
   font-weight: 600;
+  color: #e0a546;
   opacity: 0.9;
 }
 
@@ -89,6 +83,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Give the right side a slightly different tint so the card pops */
   background: var(--gs-bg-page);
 }
 
@@ -99,7 +94,8 @@
   background: var(--gs-bg-card);
   border: 1px solid var(--gs-border);
   border-radius: var(--gs-radius-lg);
-  box-shadow: var(--gs-shadow-lg);
+  /* Stronger shadow to lift the form off the background */
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
 }
 
 .auth-form h2 {
@@ -112,7 +108,7 @@
 .auth-subtitle {
   color: var(--gs-text-muted);
   font-size: 0.95rem;
-  margin-bottom: 1.5rem;
+  margin-bottom: 2rem;
 }
 
 /* ── Form Groups ── */
@@ -147,7 +143,7 @@
 .form-group input::placeholder,
 .password-wrapper input::placeholder {
   color: var(--gs-text-muted);
-  opacity: 0.7;
+  opacity: 0.6;
 }
 
 /* ── Focus state ── */
@@ -155,21 +151,13 @@
 .password-wrapper input:focus {
   outline: none;
   border-color: var(--gs-accent);
-  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15); /* Green ring */
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
   background: var(--gs-bg-card);
 }
 
 [data-theme="dark"] .form-group input:focus,
 [data-theme="dark"] .password-wrapper input:focus {
-  box-shadow: 0 0 0 3px rgba(224, 165, 70, 0.2); /* Amber ring */
-}
-
-/* ── Autofill override ── */
-.form-group input:-webkit-autofill,
-.password-wrapper input:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 1000px var(--gs-bg-input) inset !important;
-  -webkit-text-fill-color: var(--gs-text) !important;
-  border-color: var(--gs-border-strong) !important;
+  box-shadow: 0 0 0 3px rgba(224, 165, 70, 0.2);
 }
 
 /* ── Password wrapper ── */
@@ -231,7 +219,7 @@
 /* ── Auth toggle ── */
 .auth-toggle {
   text-align: center;
-  margin-top: 1.2rem;
+  margin-top: 1.5rem;
   font-size: 0.9rem;
   color: var(--gs-text-muted);
 }
@@ -245,12 +233,11 @@
 
 .auth-toggle span:hover {
   text-decoration: underline;
-  opacity: 0.8;
 }
 
 /* ── Messages ── */
 .auth-message {
-  padding: 0.6rem 1rem;
+  padding: 0.75rem 1rem;
   border-radius: var(--gs-radius);
   margin-bottom: 1rem;
   font-size: 0.85rem;

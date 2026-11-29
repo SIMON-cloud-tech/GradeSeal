@@ -111,7 +111,7 @@ const BatchesManage = () => {
 
   const [formData, formDispatch] = useReducer(formReducer, INITIAL_FORM);
   const [selectedBatchForSample, setSelectedBatchForSample] = useState(null);
-  const [busyBatchId, setBusyBatchId] = useState(null); // blocks double-clicks on Sample / Approve
+  const [busyBatchId, setBusyBatchId] = useState(null); 
 
   // Ignore responses from older requests (fast typing can return them out of order)
   const latestRequest = useRef(0);
@@ -121,11 +121,10 @@ const BatchesManage = () => {
     const requestId = ++latestRequest.current;
     dispatch({ type: 'SET_LOADING', payload: true });
     try {
-      const res = await fetch(`${BATCH_API}?search=${encodeURIComponent(searchQuery)}`,
-      { credentials: 'include' });
+      const res = await fetch(`${BATCH_API}?search=${encodeURIComponent(searchQuery)}`, { credentials: 'include' });
       if (!res.ok) throw new Error('Failed to fetch batches');
       const data = await res.json();
-      if (requestId !== latestRequest.current) return; 
+      if (requestId !== latestRequest.current) return; // a newer request is in flight
       dispatch({ type: 'SET_BATCHES', payload: data });
     } catch (err) {
       if (requestId !== latestRequest.current) return;
@@ -165,8 +164,8 @@ const BatchesManage = () => {
       const res = await fetch(BATCH_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify(batchData),
+        credentials: 'include'
       });
       if (!res.ok) throw new Error(await readError(res, 'Failed to create batch'));
       await fetchBatches(state.search);
@@ -184,8 +183,7 @@ const BatchesManage = () => {
     if (busyBatchId) return;
     setBusyBatchId(batch._id);
     try {
-      const res = await fetch(`${BATCH_API}/${batch._id}/assign-sample`, 
-        { method: 'POST', credentials: 'include' });
+      const res = await fetch(`${BATCH_API}/${batch._id}/assign-sample`, { method: 'POST', credentials: 'include' });
       if (!res.ok) throw new Error(await readError(res, 'Could not draw a bag for sampling'));
       const batchWithBag = await res.json(); // includes sampledBagId + populated spec limits
       setSelectedBatchForSample(batchWithBag);
@@ -208,9 +206,7 @@ const BatchesManage = () => {
     if (busyBatchId) return;
     setBusyBatchId(batch._id);
     try {
-      const res = await fetch(`${BATCH_API}/${batch._id}/approve`, 
-        { method: 'POST', 
-        credentials: 'include' });
+      const res = await fetch(`${BATCH_API}/${batch._id}/approve`, { method: 'POST', credentials: 'include' });
       if (!res.ok) throw new Error(await readError(res, 'Failed to approve batch'));
       await fetchBatches(state.search);
     } catch (err) {

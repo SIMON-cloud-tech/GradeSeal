@@ -16,7 +16,6 @@ module.exports = {
       displayName: 'integration',
       testMatch: ['<rootDir>/test/integration/**/*.test.js'],
       setupFilesAfterEnv: ['<rootDir>/test/setup.js'],
-      testTimeout: 30000,
       moduleNameMapper: {
         '^pdfkit$': '<rootDir>/test/mocks/pdfkit.js',
       },

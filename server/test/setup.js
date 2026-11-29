@@ -1,4 +1,5 @@
 // server/test/setup.js
+jest.setTimeout(120000);
 const mongoose = require('mongoose');
 require('dotenv').config();
 

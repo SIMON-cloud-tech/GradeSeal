@@ -6,36 +6,31 @@ const authMiddleware = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
-// Limits repeated login attempts per IP — slows down credential-stuffing/brute-force attacks.
-// 10 attempts per 15 min is generous for a real user, painful for a script.
+const isTest = () => process.env.NODE_ENV === 'test';
+
+// 10 login attempts per 15 minutes per IP: generous for a person, painful for a script.
 const loginLimiter = rateLimit({
-  windowMs: 60 * 1000,
+  windowMs: 15 * 60 * 1000,
   max: 10,
-  skip: () => process.env.NODE_ENV === 'test',
+  skip: isTest,
   message: { message: 'Too many login attempts. Please try again later.' },
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
 });
 
-// Limits account creation per IP — stops bots from mass-registering accounts.
+// Stops bots from mass-registering accounts.
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
+  skip: isTest,
   message: { message: 'Too many accounts created from this network. Please try again later.' },
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
 });
 
-// ── Public: create a new account ──
 router.post('/register', registerLimiter, register);
-
-// ── Public: log in with email/password — on success, controller sets the JWT as an httpOnly cookie ──
 router.post('/login', loginLimiter, login);
-
-// ── Protected: only reachable with a valid JWT cookie — used by the frontend to check "am I logged in" and load user data ──
 router.get('/profile', authMiddleware, getProfile);
-
-// ── Public: clears the auth cookie — no valid session required to call this ──
 router.post('/logout', logout);
 
 module.exports = router;

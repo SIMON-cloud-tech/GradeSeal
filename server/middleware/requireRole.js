@@ -1,37 +1,18 @@
 // middleware/requireRole.js
-const User = require('../models/User');
-
 /**
- * Restrict a route to specific roles.
- * Must be used AFTER authMiddleware (which populates req.user.id).
- *
- * @param {...string} allowedRoles - e.g. requireRole('ceo') or requireRole('ceo', 'qa')
+ * Restrict a route to specific roles, e.g. requireRole('ceo') or requireRole('ceo', 'qa').
+ * Must come AFTER authMiddleware, which already loaded the user's current role and status from the
+ * database, so this does not query the database a second time.
  */
-module.exports = (...allowedRoles) => {
-  return async (req, res, next) => {
-    try {
-      // authMiddleware guarantees req.user.id exists
-      const user = await User.findById(req.user.id).select('role status');
-      
-      if (!user) {
-        return res.status(401).json({ message: 'User not found' });
-      }
-
-      if (user.status !== 'active') {
-        return res.status(403).json({ message: 'Account is suspended' });
-      }
-
-      if (!allowedRoles.includes(user.role)) {
-        return res.status(403).json({ 
-          message: `Forbidden. Requires role: ${allowedRoles.join(' or ')}` 
-        });
-      }
-
-      // Attach current role to req for downstream use
-      req.user.role = user.role;
-      next();
-    } catch (err) {
-      next(err);
-    }
-  };
+module.exports = (...allowedRoles) => (req, res, next) => {
+  const role = req.user && req.user.role;
+  if (!role) {
+    return res.status(401).json({ message: 'Not authenticated' });
+  }
+  if (!allowedRoles.includes(role)) {
+    return res.status(403).json({
+      message: `Forbidden. Requires role: ${allowedRoles.join(' or ')}`,
+    });
+  }
+  next();
 };

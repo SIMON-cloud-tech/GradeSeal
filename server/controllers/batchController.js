@@ -28,7 +28,7 @@ exports.createBatch = asyncHandler(async (req, res) => {
     origin: str(b.origin),
     palletNumber: str(b.palletNumber),
     startingBagId: str(b.startingBagId),
-    comments: str(b.comments),
+    comments: b.comments ? [b.comments] : [],
     numberOfBags: Number(b.numberOfBags),
     clientSpecId: str(b.clientSpecId),
     standardId: str(b.standardId),

@@ -5,6 +5,7 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const path = require('path');
+const helmet = require('helmet');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./utils/errorHandler');
 
@@ -26,6 +27,18 @@ const verifyRoute = require('./routes/verifyRoute');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+//USE HELMET
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+      'img-src': ["'self'", 'data:', 'https://res.cloudinary.com'],
+      'frame-src': ["'self'", 'https://res.cloudinary.com'],
+    },
+  },
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
+app.disable('x-powered-by');
 // No trailing slash: browsers send the Origin header without one, so a slash makes CORS fail
 const FRONTEND_ORIGIN = process.env.FRONTEND_URL || (
   process.env.NODE_ENV === 'production'
@@ -39,7 +52,7 @@ app.set('trust proxy', 1);
 app.use(cors({
   origin: FRONTEND_ORIGIN,
   credentials: true,
-})); // default methods already include GET, POST, PUT, PATCH and DELETE
+}));
 app.use(express.json());
 app.use(cookieParser());
 
@@ -56,10 +69,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/api/verify', verifyRoute);
 app.use('/api', authRoutes);
 app.use('/api/reset', resetRoutes);
-app.use('/api/batches', batchRoutes);                 // mounted ONCE
+app.use('/api/batches', batchRoutes);                 
 app.use('/api/specifications', specificationRoutes);
 app.use('/api/coas', coaRoutes);
-app.use('/api/scanlogs', scanLogRoutes);              // matches the URL used by ScanLogs.jsx
+app.use('/api/scanlogs', scanLogRoutes);
 app.use('/api/users', userRoutes);
 
 app.get('/api/health', (req, res) => {
@@ -84,8 +97,8 @@ app.use(errorHandler);
 // ─── START SERVER ───
 if (process.env.NODE_ENV !== 'test') {
   connectDB().then(() => {
-    console.log(`✅ Connected to MongoDB at ${process.env.MONGO_URI}`);
-    if (require.main === module) { // Only start the server if this file is run directly
+    console.log(`✅ Connected to MongoDB}`);
+    if (require.main === module) {
       app.listen(PORT, () => {
         console.log(`🚀 Backend running on http://localhost:${PORT}`);
       });
@@ -93,4 +106,4 @@ if (process.env.NODE_ENV !== 'test') {
   });
 }
 
-module.exports = app; // Export the app for testing purposes
+module.exports = app;

@@ -1,15 +1,17 @@
-// middleware/authMiddleware.js — updated
+// middleware/authMiddleware.js
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+
+const JWT_ERRORS = ['JsonWebTokenError', 'TokenExpiredError', 'NotBeforeError'];
 
 module.exports = async (req, res, next) => {
   let token = null;
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
+    token = authHeader.split(' ')[1]; // mobile app
   }
   if (!token && req.cookies && req.cookies.token) {
-    token = req.cookies.token;
+    token = req.cookies.token; // web dashboard
   }
 
   if (!token) {
@@ -17,8 +19,10 @@ module.exports = async (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    
+    // Pin the algorithm so a forged token cannot choose a weaker one
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+
+    // Role and status come from the database on every request, so suspending someone takes effect at once
     const user = await User.findById(decoded.id).select('role status');
     if (!user) {
       return res.status(401).json({ message: 'User no longer exists' });
@@ -30,6 +34,10 @@ module.exports = async (req, res, next) => {
     req.user = { id: decoded.id, email: decoded.email, role: user.role };
     next();
   } catch (err) {
-    return res.status(401).json({ message: 'Invalid token' });
+    // Only a bad/expired token is a 401. A database failure must not look like "logged out".
+    if (JWT_ERRORS.includes(err.name)) {
+      return res.status(401).json({ message: 'Invalid token' });
+    }
+    next(err);
   }
 };

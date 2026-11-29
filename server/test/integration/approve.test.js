@@ -27,7 +27,7 @@ jest.mock('pdfkit', () => {
 // 3. Mock Cloudinary PDF upload so tests don't make external network calls
 jest.mock('../../utils/uploadToCloudinary', () => ({
   uploadToCloudinary: jest.fn(async () => 'https://cloudinary.com'),
-  uploadPdfToCloudinary: jest.fn(async (_buf, coaId) => `https://cloudinary.com{coaId}.pdf`),
+  uploadPdfToCloudinary: jest.fn(async (_buf, coaId) => `https://res.cloudinary.com/test/raw/upload/${coaId}.pdf`),
 }));
 
 const request = require('supertest');

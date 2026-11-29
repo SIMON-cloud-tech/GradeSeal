@@ -40,7 +40,7 @@ const Reset = () => {
       const data = await res.json();
 
       if (res.ok) {
-        setMessage('OTP sent! Check console for code.');
+        setMessage('Check your email for the code');
         console.log('OTP:', data.otp);
         setStep(2);
       } else {

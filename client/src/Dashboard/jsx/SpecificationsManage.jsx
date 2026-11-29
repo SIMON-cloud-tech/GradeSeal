@@ -17,7 +17,8 @@ const PARAM_FIELDS = [
   { key: 'gelThickness', label: 'Gel Thickness', kind: 'enum',   options: GEL_OPTIONS },
   { key: 'impurity',     label: 'Impurity %',    kind: 'range',  unit: '%'  },
   { key: 'rotation',     label: 'Specific Rotation', kind: 'range', unit: '°' },
-  { key: 'colour',       label: 'Colour',        kind: 'text' },
+  { key: 'colour', label: 'Colour (comma-separated)', kind: 'text' },//to permit more than one color since the 
+  // gum can be a mix of colors
   { key: 'moisture',     label: 'Moisture %',    kind: 'range',  unit: '%'  },
   { key: 'diameter',     label: 'Diameter',      kind: 'range',  unit: 'mm' },
   { key: 'ringTest',     label: 'Ring Test',     kind: 'enum',   options: RING_OPTIONS },
@@ -27,7 +28,7 @@ const blankSpec = () => ({
   gelThickness: '',
   impurity:  { min: '', max: '' },
   rotation:  { min: '', max: '' },
-  colour:    '',
+  colour:    [],
   moisture:  { min: '', max: '' },
   diameter:  { min: '', max: '' },
   ringTest:  '',
@@ -161,27 +162,35 @@ const ParamInputs = ({ form, dispatch }) => (
   </div>
 );
 
-// ── Modal Shell ──
+// ── Modal Shell (FIXED SCROLLING) ──
 const SpecModal = ({ title, onCancel, onSubmit, form, dispatch, topFields, submitLabel }) => (
   <div className="modal-overlay" onClick={onCancel}>
     <div className="modal-content spec-modal" onClick={e => e.stopPropagation()}>
+      
+      {/* Fixed Header */}
       <div className="modal-header">
         <h3>{title}</h3>
         <button className="close-modal" onClick={onCancel} type="button"><FiX /></button>
       </div>
+      
       <form onSubmit={onSubmit}>
-        {topFields.map(f => (
-          <div key={f.key} className="form-group">
-            <label>{f.label} *</label>
-            <input
-              type="text" required
-              value={form[f.key] || ''}
-              onChange={e => dispatch({ type: 'SET_TOP', field: f.key, value: e.target.value })}
-              placeholder={f.placeholder}
-            />
-          </div>
-        ))}
-        <ParamInputs form={form} dispatch={dispatch} />
+        {/* Scrollable Body */}
+        <div className="modal-body">
+          {topFields.map(f => (
+            <div key={f.key} className="form-group">
+              <label>{f.label} *</label>
+              <input
+                type="text" required
+                value={form[f.key] || ''}
+                onChange={e => dispatch({ type: 'SET_TOP', field: f.key, value: e.target.value })}
+                placeholder={f.placeholder}
+              />
+            </div>
+          ))}
+          <ParamInputs form={form} dispatch={dispatch} />
+        </div>
+
+        {/* Fixed Footer */}
         <div className="form-actions">
           <button type="button" className="cancel-btn" onClick={onCancel}>Cancel</button>
           <button type="submit" className="save-btn">{submitLabel}</button>
@@ -200,7 +209,7 @@ const SpecificationsManage = () => {
 
   const [form, formDispatch] = useReducer(formReducer, INITIAL_GOV_FORM);
 
-  // ── API: Fetch Data (with credentials) ──
+  // ── API: Fetch Data ──
   const fetchData = useCallback(async () => {
     dispatch({ type: 'SET_LOADING', payload: true });
     try {
@@ -254,6 +263,13 @@ const SpecificationsManage = () => {
 
   const openEdit = useCallback((type) => (row) => {
     const payload = { ...row }; 
+    
+    // If colour is an array, join it into a comma-separated string for the text input
+    if (payload.limits && Array.isArray(payload.limits.colour)) {
+      payload.limits = { ...payload.limits };
+      payload.limits.colour = payload.limits.colour.join(', ');
+    }
+    
     formDispatch({ type: 'LOAD', payload });
     dispatch({ type: 'SET_MODAL', payload: { type, mode: 'edit', data: row } });
   }, []);
@@ -263,19 +279,31 @@ const SpecificationsManage = () => {
     dispatch({ type: 'SET_CONFIRM_DELETE', payload: null });
   }, []);
 
-  // ── API: Submit (with credentials) ──
+  // ── API: Submit ──
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
     const isEdit = state.modal.mode === 'edit';
     const url = isEdit ? `${API_URL}/${state.modal.data._id}` : API_URL;
     const method = isEdit ? 'PUT' : 'POST';
 
+    // 1. Create a copy of the form so we don't mutate the state directly
+    const payload = { ...form };
+
+    // 2. Convert the colour string into an array before sending
+    if (payload.limits && typeof payload.limits.colour === 'string') {
+      payload.limits = { ...payload.limits }; // copy limits to avoid mutation
+      payload.limits.colour = payload.limits.colour
+        .split(',')
+        .map(c => c.trim())
+        .filter(Boolean); // removes empty strings
+    }
+
     try {
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(form)
+        body: JSON.stringify(payload) // 3. Send the modified payload
       });
       
       if (!res.ok) {
@@ -290,7 +318,7 @@ const SpecificationsManage = () => {
     }
   }, [form, state.modal, fetchData, closeModal]);
 
-  // ── API: Delete (with credentials) ──
+  // ── API: Delete ──
   const handleDelete = useCallback((type) => async (id) => {
     if (state.confirmDeleteId !== id) {
       dispatch({ type: 'SET_CONFIRM_DELETE', payload: id });
@@ -317,7 +345,6 @@ const SpecificationsManage = () => {
   const delStandard  = useMemo(() => handleDelete('government'), [handleDelete]);
   const delClient    = useMemo(() => handleDelete('client'),   [handleDelete]);
 
-  // Only show loading spinner on first load
   if (state.loading && state.standards.length === 0 && state.clientSpecs.length === 0) {
     return <div className="spec-manage"><p>Loading specifications...</p></div>;
   }

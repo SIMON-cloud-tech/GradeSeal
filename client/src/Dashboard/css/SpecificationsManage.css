@@ -269,7 +269,7 @@
   color: var(--text-muted);
 }
 
-/* ── Modal ── */
+/* ── Modal Structure (Fixed for Scrolling) ── */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -285,12 +285,16 @@
   width: 100%;
   max-width: 560px;
   max-height: 90vh;
-  overflow-y: auto;
   background: var(--surface-strong);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
-  padding: 1.4rem var(--space-6) var(--space-6);
   box-shadow: var(--shadow-lg);
+
+  /* Structural Flex Fix */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden; 
 }
 
 .spec-modal {
@@ -301,7 +305,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-4);
+  padding: 1.25rem var(--space-6);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0; /* Pinned to top */
 }
 
 .modal-header h3 {
@@ -330,7 +336,31 @@
   color: var(--text);
 }
 
-/* ── Form ── */
+/* ── Form (The Scroll Container) ── */
+.modal-content form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto; /* Scrolling happens here */
+  padding: var(--space-5) var(--space-6);
+}
+
+/* Modal Scrollbar */
+.modal-body::-webkit-scrollbar { width: 6px; }
+.modal-body::-webkit-scrollbar-track { background: transparent; }
+.modal-body::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 10px;
+}
+
+/* ── Form Inputs ── */
 .form-group {
   display: flex;
   flex-direction: column;
@@ -407,14 +437,15 @@
   color: var(--text-muted);
 }
 
-/* ── Form actions ── */
+/* ── Form actions (Pinned Footer) ── */
 .form-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
+  padding: 1.15rem var(--space-6);
   border-top: 1px solid var(--border);
+  background: var(--surface-strong);
+  flex-shrink: 0;
 }
 
 .cancel-btn,

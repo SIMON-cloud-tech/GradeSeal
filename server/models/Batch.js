@@ -10,7 +10,7 @@ const batchSchema = new mongoose.Schema({
   palletNumber: { type: String, required: true, trim: true },
   startingBagId: { type: String, required: true, trim: true },
   numberOfBags: { type: Number, required: true, min: 1 },
-  comments: { type: String, default: '' },
+  comments: { type: [String] },
 
   // ── Lifecycle Status ──
   qcStatus: {
@@ -31,12 +31,14 @@ const batchSchema = new mongoose.Schema({
     gelThickness: { type: String },
     impurity: { type: String },
     rotation: { type: String },
-    colour: { type: String },
+    colour: { type: [String] },
     moisture: { type: String },
     diameter: { type: String },
     ringTest: { type: String }
   },
   verdict: { type: String, enum: ['Pass', 'Fail'] },
+  discrepancyNote: { type: String, default: '' },
+
 
   // ── COA & Print Assets (filled on Approve) ──
   // QR images are NOT stored. They are regenerated on demand from

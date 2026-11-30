@@ -20,8 +20,8 @@ try {
   console.error('WARNING: Ed25519 private key not found or invalid. Approve will fail until it is set.');
 }
 
-// The exact string that gets signed. Signing and verifying MUST use the same keys in the same order.
-const buildPayload = (c) => JSON.stringify({
+// ── Version 1 (COAs issued before the change): only six fields were signed ──
+const legacyPayload = (c) => JSON.stringify({
   coaId: c.coaId,
   batchNo: c.batchNo,
   sampledBagId: c.sampledBagId,
@@ -29,6 +29,34 @@ const buildPayload = (c) => JSON.stringify({
   measurements: c.measurements,
   issuedAt: c.issuedAt,
 });
+
+// ── Version 2: everything the certificate states is signed ──
+const V2_FIELDS = [
+  'signatureVersion', 'coaId', 'batchNo', 'lotNo', 'product', 'origin', 'palletNumber',
+  'startingBagId', 'numberOfBags', 'sampledBagId', 'verdict', 'measurements', 'issuedAt',
+  'clientName', 'clientLimits', 'standardAuthority', 'standardRegion', 'standardLimits',
+];
+
+// JSON text with keys sorted at every level, so the same data always gives the same string
+// no matter what order MongoDB returns the keys in. Undefined values are skipped.
+const canonical = (v) => {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonical(x))).join(',')}]`;
+  if (typeof v === 'object') {
+    if (typeof v.toJSON === 'function') return canonical(v.toJSON()); // ObjectId, Date
+    const keys = Object.keys(v).filter((k) => v[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+};
+
+// The exact string that gets signed. Signing and verifying MUST use the same recipe.
+const buildPayload = (c) => {
+  if (c.signatureVersion === 2) {
+    return canonical(Object.fromEntries(V2_FIELDS.map((k) => [k, c[k]])));
+  }
+  return legacyPayload(c);
+};
 
 /**
  * Sign the COA data.

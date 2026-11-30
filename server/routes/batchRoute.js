@@ -8,6 +8,7 @@ const requireRole = require('../middleware/requireRole');
 const { createBatch, getBatches, updateBatchStatus } = require('../controllers/batchController');
 const { assignSampleBag, sampleBatch } = require('../controllers/sampleController');
 const { approveBatch } = require('../controllers/approveController');
+const { getCoaPdf } = require('../controllers/coaPdfController');
 const { getPrintManifest, getLabelsPdf, getQrLabels, markPrinted } = require('../controllers/printController');
 
 const upload = multer({
@@ -27,12 +28,13 @@ router.route('/:id/status')
   .put(requireRole('ceo', 'qa'), updateBatchStatus);          // only CEO/QA can recall
 
 // ── Sampling ──
-// FIX: Path comes FIRST, then middleware
 router.post('/:id/assign-sample', requireRole('ceo', 'qa', 'operator'), assignSampleBag);
 router.post('/:id/sample', requireRole('ceo', 'qa', 'operator'), upload.single('photo'), sampleBatch);
 
 // ── Approvals ──
 router.post('/:id/approve', requireRole('ceo', 'qa'), approveBatch);
+// COA PDF, built on demand from the signed data (nothing is stored). Same roles that can print.
+router.get('/:id/coa.pdf', requireRole('ceo', 'qa', 'operator'), getCoaPdf);
 
 // ── Printing ──
 router.get('/:id/manifest', requireRole('ceo', 'qa', 'operator'), getPrintManifest);

@@ -1,11 +1,12 @@
 // controllers/verifyController.js
-// PUBLIC endpoint hit by the verify page when someone scans a QR code.
-// It decides the result on the server, logs the scan, and returns only what a buyer may see.
+// PUBLIC endpoints hit by the verify page when someone scans a QR code.
+// They decide the result on the server, log the scan, and return only what a buyer may see.
 const Batch = require('../models/Batch');
 const ScanLog = require('../models/ScanLogs');
 const { listBagIds } = require('../utils/bagId');
 const { verifyCoaSignature } = require('../utils/coaSigner');
-const { asyncHandler } = require('../utils/errorHandler');
+const { renderCoaPdf, sendPdf } = require('../utils/coaPdf');
+const { asyncHandler, throwError } = require('../utils/errorHandler');
 
 const clean = (v, max = 100) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -16,6 +17,8 @@ exports.verifyScan = asyncHandler(async (req, res) => {
   const bagId = clean(req.params.bagId);
 
   const batch = await Batch.findOne({ 'coaDetails.coaId': coaId }).lean();
+  // What was signed at approval. Older COAs may lack some fields, so the live batch is the fallback.
+  const snap = (batch && batch.coaDetails && batch.coaDetails.coaData) || {};
 
   let result = 'Unknown COA';
   if (batch) {
@@ -26,10 +29,13 @@ exports.verifyScan = asyncHandler(async (req, res) => {
       if (bagId) {
         let inRange = false;
         try {
-          inRange = listBagIds(batch.startingBagId, Number(batch.numberOfBags)).includes(bagId);
+          inRange = listBagIds(
+            snap.startingBagId ?? batch.startingBagId,
+            Number(snap.numberOfBags ?? batch.numberOfBags)
+          ).includes(bagId);
         } catch { /* malformed startingBagId: treat as not in range */ }
         // The sampled bag never gets a label, so a scan of it is suspicious too
-        if (!inRange || bagId === batch.sampledBagId) result = 'Invalid Bag';
+        if (!inRange || bagId === (snap.sampledBagId ?? batch.sampledBagId)) result = 'Invalid Bag';
       }
     }
   }
@@ -58,19 +64,33 @@ exports.verifyScan = asyncHandler(async (req, res) => {
     return res.status(200).json({ result, coaId, bagId: bagId || null });
   }
 
-  const snap = batch.coaDetails.coaData || {};
   res.status(200).json({
     result,
     coaId,
     bagId: bagId || null,
-    product: batch.productName,
-    origin: batch.origin,
-    batchNo: batch.batchNo,
-    lotNo: batch.lotNo,
-    verdict: batch.verdict,
+    product: snap.product ?? batch.productName,
+    origin: snap.origin ?? batch.origin,
+    batchNo: snap.batchNo ?? batch.batchNo,
+    lotNo: snap.lotNo ?? batch.lotNo,
+    verdict: snap.verdict ?? batch.verdict,
     issuedAt: snap.issuedAt || batch.coaDetails.generatedAt || null,
-    measurements: batch.measurements || {},
-    pdfUrl: batch.coaDetails.pdfUrl || null,
+    measurements: snap.measurements ?? batch.measurements ?? {},
+    pdfAvailable: Boolean(batch.coaDetails.coaData),
     signatureValid: verifyCoaSignature(snap), // true | false | null (could not be checked)
   });
+});
+
+// @desc    The certificate PDF for a buyer who scanned a valid QR. Built on demand, never stored.
+// @route   GET /api/verify/:coaId/pdf
+exports.verifyPdf = asyncHandler(async (req, res) => {
+  const coaId = clean(req.params.coaId);
+  const batch = await Batch.findOne({ 'coaDetails.coaId': coaId }).select('qcStatus coaDetails').lean();
+
+  if (!batch || !batch.coaDetails || !batch.coaDetails.coaData) throwError('Certificate not found', 404);
+  if (batch.qcStatus === 'Recalled') throwError('This batch has been recalled', 403);
+  // Never print an official-looking certificate from data that fails its own signature
+  if (verifyCoaSignature(batch.coaDetails.coaData) === false) throwError('This certificate failed verification', 409);
+
+  const pdf = await renderCoaPdf(batch.coaDetails.coaData, batch.coaDetails.verifyBaseUrl);
+  sendPdf(res, batch.coaDetails.coaId, pdf);
 });

@@ -89,7 +89,7 @@ const COAsManage = () => {
                   <td>{coa.qrCount} QRs</td>
                   <td>
                     <a 
-                      href={coa.coaPdfUrl || '#'} 
+                      href={`/api/batches/${coa._id}/coa.pdf`}
                       target="_blank" 
                       rel="noreferrer"
                       className="coa-download-btn"

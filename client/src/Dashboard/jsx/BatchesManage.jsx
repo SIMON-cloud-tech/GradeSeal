@@ -91,7 +91,7 @@ const BatchRow = memo(({ batch, busy, onSample, onApprove, onViewCoa }) => (
           <button
             className="view-coa-btn"
             type="button"
-            disabled={!batch.coaDetails?.pdfUrl}
+            disabled={!batch.coaDetails?.coaId}
             onClick={() => onViewCoa(batch)}
           >
             View COA
@@ -218,8 +218,7 @@ const BatchesManage = () => {
   }, [busyBatchId, state.search, fetchBatches]);
 
   const handleViewCoa = useCallback((batch) => {
-    const url = batch.coaDetails?.pdfUrl;
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(`${BATCH_API}/${batch._id}/coa.pdf`, '_blank', 'noopener,noreferrer');
   }, []);
 
   // Derived State

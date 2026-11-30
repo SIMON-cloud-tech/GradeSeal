@@ -116,8 +116,10 @@ const VerifyPage = () => {
           )}
         </div>
 
-        {d.result === 'Valid' && d.pdfUrl && (
-          <a href={d.pdfUrl} target="_blank" rel="noreferrer" style={styles.link}>View full certificate (PDF)</a>
+        {d.result === 'Valid' && d.pdfAvailable && (
+        <a href={`${API}/verify/${encodeURIComponent(d.coaId)}/pdf`} style={styles.link} target="_blank" rel="noopener noreferrer">
+            View full certificate (PDF)
+          </a>
         )}
       </div>
     </div>

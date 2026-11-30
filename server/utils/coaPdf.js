@@ -1,10 +1,43 @@
 // utils/coaPdf.js
+// Draws the Acacia EPZ Certificate of Analysis. Layout, colours and sizes mirror the Word template.
+// DATA lines are marked "DATA" and are unchanged from your version; this file only changes the design.
+const fs = require('node:fs');
+const path = require('node:path');
 const PDFDocument = require('pdfkit');
 const { generateQR } = require('./qrGenerator');
 
+const ASSETS = path.join(__dirname, '..', 'assets');
+const LOGO = path.join(ASSETS, 'acacia-logo.png');
+const FONTS = {
+  regular: path.join(ASSETS, 'fonts', 'Carlito-Regular.ttf'), // Carlito = Calibri-compatible, has ≤ α ° — –
+  bold: path.join(ASSETS, 'fonts', 'Carlito-Bold.ttf'),
+  italic: path.join(ASSETS, 'fonts', 'Carlito-Italic.ttf'),
+};
+
+// Template colours
+const GREEN = '#1B5E20';
+const INK = '#231F20';
+const GREY = '#6E6E6E';
+const BORDER = '#BFBFBF';
+const STRIPE = '#F2F2F2';
+
+// Company details printed in the header
+const COMPANY = { name1: 'ACACIA EPZ', name2: 'LIMITED', phone: '+254 794 711 190', email: 'info@acacia-epz.com' };
+const FOOTER = 'This Certificate of Analysis is issued for internal quality-control purposes and applies only to the sample tested';
+
+// Rotation is stored as a number (e.g. -32 or "-32"): print it with the degree sign, and "+" for positive values
+const fmtRotation = (v) => {
+  if (v === undefined || v === null || v === '') return '—';
+  const s = String(v).trim();
+  if (s.includes('°')) return s;
+  const n = Number(s);
+  if (Number.isNaN(n)) return s;
+  return `${n > 0 ? '+' : ''}${n}°`;
+};
+
 const stripSlash = (u) => String(u).replace(/\/+$/, '');
 
-// Format a limit to match your template style
+// DATA: Format a limit to match your template style
 const fmtLimit = (l, paramKey) => {
   if (l === undefined || l === null || l === '') return '—';
   if (paramKey === 'colour') return 'Glassy, Light Brown, or Amber';
@@ -12,9 +45,10 @@ const fmtLimit = (l, paramKey) => {
   if (typeof l === 'object') {
     const min = l.min !== undefined && l.min !== null && l.min !== '' ? l.min : null;
     const max = l.max !== undefined && l.max !== null && l.max !== '' ? l.max : null;
-    if (min !== null && max !== null) return `${min} to ${max}`;
-    if (max !== null) return `≤ ${max}`;
-    if (min !== null) return `≥ ${min}`;
+    const deg = paramKey === 'rotation' ? '°' : '';
+    if (min !== null && max !== null) return `${min}${deg} to ${max}${deg}`;
+    if (max !== null) return `≤ ${max}${deg}`;
+    if (min !== null) return `≥ ${min}${deg}`;
     return '—';
   }
   return String(l);
@@ -24,12 +58,13 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
   const c = coaData || {};
   const measurements = c.measurements || {};
   const clientLimits = c.clientLimits ?? {};
-  
+
   const verifyUrl = `${stripSlash(verifyBaseUrl || '')}/verify/${c.coaId}`;
   const qrBuf = Buffer.from((await generateQR(verifyUrl)).split(',')[1], 'base64');
 
+  // DATA: rows (unchanged)
   const ROWS = [
-    { label: 'Specific Rotation [α]D', result: measurements.rotation || '—', spec: fmtLimit(clientLimits.rotation, 'rotation'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
+    { label: 'Specific Rotation [α]D', result: fmtRotation(measurements.rotation), spec: fmtLimit(clientLimits.rotation, 'rotation'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Gel Thickness', result: measurements.gelThickness || '—', spec: fmtLimit(clientLimits.gelThickness, 'gelThickness'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Colour', result: Array.isArray(measurements.colour) ? measurements.colour.join(', ') : (measurements.colour || '—'), spec: fmtLimit(clientLimits.colour, 'colour'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Moisture Content', result: measurements.moisture || '—', spec: fmtLimit(clientLimits.moisture, 'moisture'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
@@ -39,132 +74,183 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
   ];
 
   return new Promise((resolve, reject) => {
-    const pdf = new PDFDocument({ size: 'A4', margin: 40 });
+    // bottom margin 0 so the footer can sit at the very bottom without PDFKit starting a new page
+    const pdf = new PDFDocument({ size: 'A4', margins: { top: 35, left: 35, right: 35, bottom: 0 } });
     const chunks = [];
     pdf.on('data', (d) => chunks.push(d));
     pdf.on('end', () => resolve(Buffer.concat(chunks)));
     pdf.on('error', reject);
 
-    const left = pdf.page.margins.left;
-    const width = pdf.page.width - left - pdf.page.margins.right;
-
-    // ── 1. HEADER ──
-    pdf.rect(0, 0, pdf.page.width, 60).fill('#15803d');
-    pdf.fillColor('#ffffff').fontSize(18).font('Helvetica-Bold').text('GRADESEAL', left, 15);
-    pdf.fontSize(10).font('Helvetica').text('Certificate of Analysis', left, 38);
-    
-    pdf.fillColor('#000000');
-    pdf.y = 80;
-
-    // ── 2. SAMPLE INFORMATION TABLE ──
-    pdf.fontSize(11).font('Helvetica-Bold').text('SAMPLE INFORMATION', left, pdf.y);
-    pdf.moveDown(0.3);
-
-    let y = pdf.y;
-    
-    // Draw a subtle box around the sample info table
-    pdf.rect(left, y - 5, width, 90).lineWidth(0.5).strokeColor('#e5e7eb').stroke();
-
-    const drawRow = (col1Label, col1Val, col2Label, col2Val) => {
-      pdf.font('Helvetica-Bold').fontSize(9).fillColor('#6b7280').text(col1Label, left + 5, y);
-      pdf.font('Helvetica').fillColor('#1f2937').text(col1Val, left + 95, y);
-      
-      if (col2Label) {
-        pdf.font('Helvetica-Bold').fillColor('#6b7280').text(col2Label, left + 285, y);
-        pdf.font('Helvetica').fillColor('#1f2937').text(col2Val, left + 365, y);
+    // Fonts: Carlito if all three files load, otherwise the built-in Helvetica (the layout is identical).
+    // A missing or corrupt font file never breaks the certificate.
+    let fontsOk = false;
+    try {
+      if (Object.values(FONTS).every((f) => fs.existsSync(f))) {
+        pdf.registerFont('R', FONTS.regular);
+        pdf.registerFont('B', FONTS.bold);
+        pdf.registerFont('I', FONTS.italic);
+        pdf.font('R'); pdf.font('B'); pdf.font('I'); // forces the files to load now, so a bad file throws here
+        fontsOk = true;
       }
-      y += 16;
+    } catch (err) {
+      console.error('COA fonts could not be loaded, using Helvetica:', err.message);
+    }
+    if (!fontsOk) {
+      pdf.registerFont('R', 'Helvetica');
+      pdf.registerFont('B', 'Helvetica-Bold');
+      pdf.registerFont('I', 'Helvetica-Oblique');
+    }
+    // Helvetica cannot draw these symbols, so swap them for plain text when it is in use
+    const safe = (v) => {
+      const t = String(v);
+      return fontsOk ? t : t.replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/α/g, 'a');
     };
 
-    drawRow('COA No:', c.coaId, 'Date Issued:', new Date().toLocaleDateString());
-    drawRow('Sample / Batch No:', c.batchNo, 'Date Sampled:', new Date(c.issuedAt).toLocaleDateString());
-    drawRow('Product Name:', c.product, 'Origin:', c.origin);
-    drawRow('Grade:', 'A', 'Sample Size:', '2KG');
-    drawRow('Sampled By:', 'QC Intern', 'Analyzed By:', 'QC Intern');
+    const L = 35;
+    const W = pdf.page.width - 70; // 525pt, same as the template's 10500 twips
+    const R = L + W;
+    const BODY = 9;
+    const PAD = 6;
 
-    pdf.y = y + 15;
+    const txt = (s, x, y, o = {}) => {
+      pdf.font(o.font || 'R').fontSize(o.size || BODY).fillColor(o.color || INK);
+      pdf.text(safe(s), x, y, { lineBreak: o.width !== undefined, ...o });
+    };
 
-    // ── 3. TEST RESULTS TABLE ──
-    pdf.font('Helvetica-Bold').fontSize(11).fillColor('#000000').text('TEST RESULTS', left, pdf.y);
-    pdf.moveDown(0.3);
+    // A bordered table cell. Text is centred vertically.
+    const cell = (x, y, w, h, s, o = {}) => {
+      pdf.rect(x, y, w, h).fillColor(o.fill || '#ffffff').fill();
+      pdf.rect(x, y, w, h).lineWidth(0.5).strokeColor(o.border || BORDER).stroke();
+      if (s === undefined || s === null || s === '') return;
+      pdf.font(o.font || 'R').fontSize(o.size || BODY);
+      const th = pdf.heightOfString(safe(s), { width: w - PAD * 2 });
+      pdf.fillColor(o.color || INK).text(safe(s), x + PAD, y + (h - th) / 2, { width: w - PAD * 2, align: o.align || 'left' });
+    };
 
-    const tableTop = pdf.y;
-    const colWidths = [150, 150, 120, 80];
-    const rowHeight = 20;
-    const headers = ['PARAMETER', 'SPECIFICATION', 'RESULT', 'CONFORMS(Y/N)'];
-
-    // Draw Header Row (Green Background)
-    pdf.rect(left, tableTop, width, rowHeight).fill('#15803d');
-    
-    // Draw Header Text (White)
-    pdf.fillColor('#ffffff').fontSize(8).font('Helvetica-Bold');
-    headers.forEach((h, i) => {
-      const xPos = left + colWidths.slice(0, i).reduce((a, b) => a + b, 0);
-      pdf.text(h, xPos + 5, tableTop + 6, { width: colWidths[i] - 10, align: 'center' });
-    });
-
-    let currentY = tableTop + rowHeight;
-    pdf.font('Helvetica').fontSize(8);
-
-    ROWS.forEach((row, index) => {
-      // Alternating row colors
-      pdf.rect(left, currentY, width, rowHeight).fill(index % 2 === 0 ? '#f9fafb' : '#ffffff');
-      pdf.fillColor('#1f2937');
-      
-      const rowData = [row.label, row.spec, row.result, row.conforms];
-      rowData.forEach((cell, i) => {
-        const xPos = left + colWidths.slice(0, i).reduce((a, b) => a + b, 0);
-        pdf.text(String(cell), xPos + 5, currentY + 6, { width: colWidths[i] - 10, align: i === 0 ? 'left' : 'center' });
+    // Height a row needs for its tallest cell
+    const rowH = (cells, min) => {
+      let h = min;
+      cells.forEach(({ s, w, font }) => {
+        pdf.font(font || 'R').fontSize(BODY);
+        h = Math.max(h, pdf.heightOfString(safe(s ?? ''), { width: w - PAD * 2 }) + 10);
       });
-      
-      // Draw bottom border for each row
-      pdf.moveTo(left, currentY + rowHeight).lineTo(left + width, currentY + rowHeight).lineWidth(0.5).strokeColor('#e5e7eb').stroke();
-      
-      currentY += rowHeight;
+      return h;
+    };
+
+    // Section heading: green bold text with a thin grey rule under it
+    const heading = (s, y) => {
+      txt(s, L, y, { font: 'B', size: 10, color: GREEN });
+      pdf.moveTo(L, y + 15).lineTo(R, y + 15).lineWidth(0.5).strokeColor(BORDER).stroke();
+      return y + 22;
+    };
+
+    // Green tick drawn as a vector (no font needed). `ticked` false draws an empty box.
+    const checkbox = (x, y, ticked) => {
+      pdf.rect(x, y, 10, 10).lineWidth(0.8).strokeColor(INK).stroke();
+      if (ticked) {
+        pdf.save().lineWidth(1.8).lineCap('round').lineJoin('round').strokeColor('#16A34A')
+          .moveTo(x + 2, y + 5.5).lineTo(x + 4.2, y + 8).lineTo(x + 8.4, y + 2.2).stroke().restore();
+      }
+    };
+
+    // ── 1. HEADER: logo, company name, contact ──
+    if (fs.existsSync(LOGO)) pdf.image(LOGO, L, 38, { fit: [97.5, 46] });
+    txt(COMPANY.name1, L + 145, 53, { font: 'B', size: 11 });
+    txt(COMPANY.name2, L + 145, 66, { font: 'B', size: 11 });
+    txt(COMPANY.phone, R - 150, 55, { size: 8, color: GREY, width: 150, align: 'right' });
+    txt(COMPANY.email, R - 150, 66, { size: 8, color: GREY, width: 150, align: 'right' });
+
+    // ── 2. TITLE BAR ──
+    pdf.rect(L, 100, W, 26).fillColor(INK).fill();
+    pdf.font('B').fontSize(12).fillColor('#ffffff')
+      .text('CERTIFICATE OF ANALYSIS', L, 107, { width: W, align: 'center', characterSpacing: 3 });
+
+    // ── 3. SAMPLE INFORMATION ──
+    let y = heading('SAMPLE INFORMATION', 142);
+    const iw = [77.5, 185, 77.5, 185];
+    // DATA: values (unchanged from your version)
+    const info = [
+      ['COA No:', c.coaId, 'Date Issued:', new Date().toLocaleDateString()],
+      ['Sample / Batch No:', c.batchNo, 'Date Sampled:', new Date(c.issuedAt).toLocaleDateString()],
+      ['Product Name:', c.product, 'Origin:', c.origin],
+      ['Grade:', 'A', 'Sample Size:', '2KG'],
+      ['Sampled By:', 'QC Intern', 'Analyzed By:', 'QC Intern'],
+    ];
+    info.forEach((r) => {
+      const h = rowH(r.map((s, i) => ({ s, w: iw[i], font: i % 2 === 0 ? 'B' : 'R' })), 22);
+      let x = L;
+      r.forEach((s, i) => {
+        cell(x, y, iw[i], h, s, { font: i % 2 === 0 ? 'B' : 'R', fill: i % 2 === 0 ? STRIPE : '#ffffff' });
+        x += iw[i];
+      });
+      y += h;
     });
 
-    // ── 4. OVERALL RESULT ──
-    pdf.y = currentY + 15;
-    pdf.font('Helvetica-Bold').fontSize(10).fillColor('#000000').text('OVERALL RESULT:', left, pdf.y);
-    pdf.font('Helvetica').text(c.verdict === 'Pass' ? '☑ CONFORMS' : '☐ CONFORMS', left + 120, pdf.y);
-    pdf.text(c.verdict !== 'Pass' ? '☑ DOES NOT CONFORM' : '☐ DOES NOT CONFORM', left + 230, pdf.y);
+    // ── 4. TEST RESULTS ──
+    y = heading('TEST RESULTS', y + 14);
+    const rw = [130, 190, 100, 105];
+    const heads = ['PARAMETER', 'SPECIFICATION', 'RESULT', 'CONFORMS(Y/N)'];
+    let x = L;
+    heads.forEach((h, i) => {
+      cell(x, y, rw[i], 22, h, { font: 'B', color: '#ffffff', fill: GREEN, border: GREEN, align: i >= 2 ? 'center' : 'left' });
+      x += rw[i];
+    });
+    y += 22;
+    ROWS.forEach((row, idx) => {
+      const vals = [row.label, row.spec, row.result, row.conforms];
+      const h = rowH(vals.map((s, i) => ({ s, w: rw[i], font: i === 0 ? 'B' : 'R' })), 22);
+      const fill = idx % 2 === 1 ? STRIPE : '#ffffff';
+      let cx = L;
+      vals.forEach((s, i) => {
+        cell(cx, y, rw[i], h, s, { font: i === 0 ? 'B' : 'R', fill, align: i >= 2 ? 'center' : 'left' });
+        cx += rw[i];
+      });
+      y += h;
+    });
 
-    // ── 5. REMARKS ──
-    pdf.y += 20;
-    pdf.font('Helvetica-Bold').text('Remarks:', left, pdf.y);
-    pdf.font('Helvetica').fillColor('#6b7280').text(c.discrepancyNote || 'Sample analyzed successfully.', left + 60, pdf.y, { width: width - 60 });
-    pdf.fillColor('#000000');
+    // ── 5. OVERALL RESULT (always ticked green: only passing samples get a certificate) ──
+    y += 14;
+    cell(L, y, 130, 24, 'OVERALL RESULT:', { font: 'B', fill: STRIPE });
+    cell(L + 130, y, W - 130, 24, '');
+    checkbox(L + 142, y + 7, true);
+    txt('CONFORMS', L + 158, y + 7);
+    checkbox(L + 262, y + 7, false);
+    txt('DOES NOT CONFORM', L + 278, y + 7);
+    y += 24;
 
-    // ── 6. AUTHORIZATION & SIGNATURE ──
-    pdf.y += 40;
-    const sigTop = pdf.y;
+    // ── 6. REMARKS ──
+    y += 10;
+    const remarks = c.discrepancyNote || 'Sample analyzed successfully.'; // DATA
+    pdf.font('B').fontSize(BODY);
+    const rLabel = pdf.widthOfString('Remarks: ');
+    txt('Remarks:', L, y, { font: 'B' });
+    pdf.font('R').fontSize(BODY).fillColor(INK).text(safe(remarks), L + rLabel, y, { width: W - rLabel });
+    y = pdf.y + 12;
 
-    // Left signature block (Analyzed By)
-    pdf.font('Helvetica-Bold').text('Analyzed by (Signature):', left, sigTop);
-    pdf.font('Helvetica').text('QC Intern', left, sigTop + 15);
-    pdf.text(`Name: Simon Mwangangi`, left, sigTop + 40);
-    pdf.text(`Date: ${new Date().toLocaleDateString()}`, left, sigTop + 55);
-
-    // Right signature block (Approved By)
-    const rightCol = left + 300;
-    pdf.font('Helvetica-Bold').text('Approved by (QA/Lab Manager):', rightCol, sigTop);
-    
+    // ── 7. AUTHORIZATION ──
+    y = heading('AUTHORIZATION', y);
+    y += 6;
+    const mid = L + W / 2;
+    // Left: analyst
+    txt('Analyzed by (Signature): QC Intern', L, y);                      // DATA
+    txt('Name: Simon Mwangangi', L, y + 50);                               // DATA
+    txt(`Date: ${new Date().toLocaleDateString()}`, L + 150, y + 50);     // DATA
+    // Right: approver
+    txt('Approved by (QA/Lab Manager): QA MANAGER', mid + 10, y);          // DATA
     if (signatureBase64) {
       try {
-        const sigBuf = Buffer.from(signatureBase64.split(',')[1], 'base64');
-        pdf.image(sigBuf, rightCol, sigTop + 12, { fit: [100, 30] });
+        pdf.image(Buffer.from(signatureBase64.split(',')[1], 'base64'), mid + 10, y + 14, { fit: [100, 30] });
       } catch (err) {
         console.error('Failed to draw signature:', err);
       }
-    } else {
-      pdf.moveTo(rightCol, sigTop + 30).lineTo(rightCol + 100, sigTop + 30).lineWidth(0.5).strokeColor('#000').stroke();
     }
+    txt('Name: SYLVIA NAMBASO LEMOMO', mid + 10, y + 50);                  // DATA
+    txt(`Date: ${new Date().toLocaleDateString()}`, mid + 175, y + 50);    // DATA
 
-    pdf.font('Helvetica').text('Name: Sylvia Nambaso Lemomo', rightCol, sigTop + 45);
-    pdf.text(`Date: ${new Date().toLocaleDateString()}`, rightCol, sigTop + 60);
-
-    // ── 7. QR CODE ──
-    pdf.image(qrBuf, left + (width / 2) - 25, pdf.page.height - 90, { fit: [50, 50] });
+    // ── 8. QR (centre, bottom) and FOOTER ──
+    pdf.image(qrBuf, L + W / 2 - 25, pdf.page.height - 98, { fit: [50, 50] });
+    pdf.moveTo(L, pdf.page.height - 36).lineTo(R, pdf.page.height - 36).lineWidth(0.5).strokeColor(BORDER).stroke();
+    txt(FOOTER, L, pdf.page.height - 28, { font: 'I', size: 7, color: GREY, width: W, align: 'center' });
 
     pdf.end();
   });

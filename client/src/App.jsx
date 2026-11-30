@@ -36,6 +36,9 @@ function App() {
   return (
     <Routes>
       {/* 1. PUBLIC LOGIN ROUTE */}
+      {/* PUBLIC: QR scans (no login) */}
+     <Route path="/verify/:coaId" element={<VerifyPage />} />
+     <Route path="/verify/:coaId/:bagId" element={<VerifyPage />} />
       <Route 
         path="/admin" 
         element={

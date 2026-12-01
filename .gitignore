@@ -11,7 +11,9 @@ node_modules/
 **/dist/
 dist/
 build/
-
+/server/dropDatabase.js
+/server/migrateLots.js
+/server/generateKeys.js
 # Logs & Test artifacts
 *.log
 /server/test_results/

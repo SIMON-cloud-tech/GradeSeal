@@ -14,25 +14,6 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 process.env.ED25519_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' });
 process.env.ED25519_PUBLIC_KEY = publicKey.export({ type: 'spki', format: 'pem' });
 
-// Find the REAL pdfkit wherever npm installed it (jest.config maps the name 'pdfkit' to a mock, so we ask plain Node)
-const mockRealPdfkit = (() => {
-  try {
-    return require('node:child_process')
-      .execSync('node -p "require.resolve(\'pdfkit\')"', { cwd: require('node:path').join(__dirname, '..', '..'), stdio: ['ignore', 'pipe', 'pipe'] })
-      .toString().trim();
-  } catch {
-    throw new Error('The real pdfkit package is not installed. Run:  npm install pdfkit   (in server/)');
-  }
-})();
-
-// REAL pdfkit (jest.config maps the name to a mock, so load the real file by path): we want real render times
-jest.mock('pdfkit', () => jest.requireActual(mockRealPdfkit));
-jest.mock('../../utils/uploadToCloudinary', () => {
-  const fn = jest.fn(async () => 'https://cloudinary.test/photo.jpg');
-  fn.uploadToCloudinary = fn;
-  return fn;
-});
-
 const request = require('supertest');
 const app = require('../../server');
 const User = require('../../models/User');

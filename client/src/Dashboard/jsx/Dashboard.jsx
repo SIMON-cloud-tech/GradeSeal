@@ -24,8 +24,8 @@ const MENU_ITEMS = [
   { id: 'print-queue',    label: 'Print Queue',    icon: FiPrinter,  component: PrintQueueManage,      roles: ['ceo', 'qa', 'operator'] },
   { id: 'scan-logs',      label: 'Scan Logs',      icon: FiActivity, component: ScanLogs,              roles: ['ceo', 'qa', 'operator'] },
   { id: 'coas',           label: 'COAs',           icon: FiFileText, component: COAsManage,            roles: ['ceo', 'qa', 'operator', 'buyer'] },
-  { id: 'user-keys',      label: 'User Keys',      icon: FiKey,      component: UsersKeysManage,       roles: ['ceo'] },
   { id: 'signature-pad',  label: 'Signature Pad',  icon: FiKey,      component: SignaturePad,          roles: ['ceo', 'qa', 'operator'] },
+  { id: 'user-keys',      label: 'User Keys',      icon: FiKey,      component: UsersKeysManage,       roles: ['ceo'] }
 ];
 
 const Dashboard = ({ setUser }) => {

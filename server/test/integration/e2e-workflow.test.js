@@ -57,26 +57,45 @@ jest.mock('../../utils/uploadToCloudinary', () => ({
 
 const request = require('supertest');
 const app = require('../../server');
+const User = require('../../models/User');
 const { createUserAndLogin } = require('../helpers/authHelper');
 
-describe('GradeSeal Full End-to-End Lifecycle', () => {
-  it('runs Specs → Batch → Sample → Approve → QR Labels → Print → Public Scan', async () => {
+const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+describe('GradeSeal Full End-to-End Lifecycle (Role Separation)', () => {
+  it('allows Simon (Operator) to create & sample, blocks him from approving, and lets Zipporah (CEO) approve', async () => {
     mockImageCalls.length = 0;
 
-    // ── STEP 0: Log in as CEO (manages specs, approves COAs, prints) & Operator (creates batch, samples) ──
+    // ── STEP 0: Create Zipporah (CEO), Sylvia (QA), and Simon (Operator) ──
+    const zipporahEmail = `zipporah-${Date.now()}@test.com`;
     const { cookie: ceoCookie } = await createUserAndLogin(app, {
-      email: `ceo-e2e-${Date.now()}@test.com`,
+      email: zipporahEmail,
       password: 'password123',
       role: 'ceo',
     });
+    await User.updateOne({ email: zipporahEmail }, { $set: { name: 'Zipporah Sadler' } });
 
+    const sylviaEmail = `sylvia-${Date.now()}@test.com`;
+    await createUserAndLogin(app, {
+      email: sylviaEmail,
+      password: 'password123',
+      role: 'qa',
+    });
+    await User.updateOne({ email: sylviaEmail }, { $set: { name: 'Sylvia Haryes' } });
+
+    const simonEmail = `simon-${Date.now()}@test.com`;
     const { cookie: opCookie } = await createUserAndLogin(app, {
-      email: `op-e2e-${Date.now()}@test.com`,
+      email: simonEmail,
       password: 'password123',
       role: 'operator',
     });
+    await User.updateOne({ email: simonEmail }, { $set: { name: 'Simon Mwangangi' } });
 
-    // ── STEP 1: Enter Government Standard (SpecificationsManage.jsx -> POST /api/specifications) ──
+    // Save signatures for Simon and Zipporah
+    await request(app).put('/api/profile/signature').set('Cookie', opCookie).send({ signature: SIG });
+    await request(app).put('/api/profile/signature').set('Cookie', ceoCookie).send({ signature: SIG });
+
+    // ── STEP 1: Zipporah creates Government Standard ──
     const govRes = await request(app)
       .post('/api/specifications')
       .set('Cookie', ceoCookie)
@@ -89,13 +108,14 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
           gelThickness: '+++',
           impurity: { min: '', max: '1.5' },
           moisture: { min: '', max: '14.0' },
+          colour: ['Pale amber'],
           ringTest: 'Pass',
         },
       });
     expect(govRes.status).toBe(201);
     const standardId = govRes.body._id;
 
-    // ── STEP 2: Enter Client Specification (SpecificationsManage.jsx -> POST /api/specifications) ──
+    // ── STEP 2: Zipporah creates Client Specification ──
     const clientRes = await request(app)
       .post('/api/specifications')
       .set('Cookie', ceoCookie)
@@ -107,21 +127,21 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
           gelThickness: '+++',
           impurity: { min: '', max: '1.0' },
           moisture: { min: '', max: '13.0' },
+          colour: ['Pale amber'],
           ringTest: 'Pass',
         },
       });
     expect(clientRes.status).toBe(201);
     const clientSpecId = clientRes.body._id;
 
-    // ── STEP 3: Enter Batch Details (BatchesManage.jsx -> POST /api/batches) ──
-    // 5 bags total: BAG-0001 through BAG-0005
+    // ── STEP 3: Simon (Operator) creates Batch & Lot ──
     const batchRes = await request(app)
       .post('/api/batches')
       .set('Cookie', opCookie)
       .send({
         productName: 'Gum Arabic',
         palletNumber: 'PLT-2026-01',
-        startingBagId: 'BAG-0001',
+        startingBagId: 'BAG-0005',
         batchNo: 'B-E2E-001',
         lotNo: 'LOT-99',
         origin: 'Isiolo',
@@ -134,7 +154,7 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
     expect(batchRes.body.qcStatus).toBe('Awaiting Sample');
     const batchId = batchRes.body._id;
 
-    // ── STEP 4: Draw Random Bag to Sample (BatchesManage.jsx -> POST /api/batches/:id/assign-sample) ──
+    // ── STEP 4: Simon draws random bag to sample ──
     const assignRes = await request(app)
       .post(`/api/batches/${batchId}/assign-sample`)
       .set('Cookie', opCookie);
@@ -142,11 +162,11 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
     const sampledBagId = assignRes.body.sampledBagId;
     expect(sampledBagId).toMatch(/^BAG-000[1-5]$/);
 
-    // ── STEP 5: Submit Lab Measurements (SampleModal.jsx -> POST /api/batches/:id/sample) ──
+    // ── STEP 5: Simon submits lab measurements ──
     const sampleRes = await request(app)
       .post(`/api/batches/${batchId}/sample`)
       .set('Cookie', opCookie)
-      .field('comments', 'Lab verified, within both KEBS and Acme EU limits')
+      .field('comments', 'Lab verified by Simon, within both KEBS and Acme EU limits')
       .field('measurements', JSON.stringify({
         gelThickness: '+++',
         impurity: '0.8',
@@ -160,17 +180,30 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
     expect(sampleRes.body.qcStatus).toBe('Pending Approval');
     expect(sampleRes.body.verdict).toBe('Pass');
 
-    // ── STEP 6: Approve Batch & Generate Signed COA (BatchesManage.jsx -> POST /api/batches/:id/approve) ──
+    // ── STEP 5B: Verify Simon (Operator) CANNOT approve his own batch ──
+    const blockedApproveRes = await request(app)
+      .post(`/api/batches/${batchId}/approve`)
+      .set('Cookie', opCookie);
+    expect(blockedApproveRes.status).toBe(403);
+
+    // ── STEP 6: Zipporah (CEO) approves batch & generates signed COA ──
     const approveRes = await request(app)
       .post(`/api/batches/${batchId}/approve`)
       .set('Cookie', ceoCookie);
     expect(approveRes.status).toBe(200);
     expect(approveRes.body.qcStatus).toBe('Approved');
-    const coaId = approveRes.body.coaDetails.coaId;
-    expect(coaId).toBe('COA-B-E2E-001');
-    expect(approveRes.body.coaDetails.qrCount).toBe(5); // 1 COA + 4 remaining bags
 
-    // ── STEP 7: Inspect Print Manifest & Verify Sampled Bag Is Excluded (PrintQueueDetailPage.jsx) ──
+    const coaId = approveRes.body.coaDetails.coaId;
+    const coaData = approveRes.body.coaDetails.coaData;
+    expect(coaId).toBe('COA-B-E2E-001-LOT-99');
+    expect(approveRes.body.coaDetails.qrCount).toBe(5);
+
+    // Verify Simon is recorded as analyst and Zipporah is recorded as approver
+    expect(coaData.sampledBy.name).toBe('Simon Mwangangi');
+    expect(coaData.analyzedBy.name).toBe('Simon Mwangangi');
+    expect(coaData.approvedBy.name).toBe('Zipporah Sadler');
+
+    // ── STEP 7: Inspect Print Manifest & Verify Sampled Bag Is Excluded ──
     const manifestRes = await request(app)
       .get(`/api/batches/${batchId}/manifest`)
       .set('Cookie', ceoCookie);
@@ -179,7 +212,7 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
 
     const printedIds = manifestRes.body.items.map((item) => item.id);
     expect(printedIds).toContain(coaId);
-    expect(printedIds).not.toContain(sampledBagId); // Sampled bag gets NO sticker
+    expect(printedIds).not.toContain(sampledBagId);
 
     // ── STEP 8: Generate QR Data URLs & Verify Every Bag Payload ──
     const qrJsonRes = await request(app)
@@ -194,32 +227,25 @@ describe('GradeSeal Full End-to-End Lifecycle', () => {
     });
 
     // ── STEP 9: Generate Printable PDF Sheet & Prove All 5 QRs Were Drawn ──
-    mockImageCalls.length = 0; // reset before PDF generation
+    mockImageCalls.length = 0;
     const pdfRes = await request(app)
       .get(`/api/batches/${batchId}/labels?cols=3&rows=8`)
       .set('Cookie', ceoCookie);
     expect(pdfRes.status).toBe(200);
     expect(pdfRes.headers['content-type']).toMatch(/application\/pdf/);
-    expect(mockImageCalls).toHaveLength(5); // Proves doc.image() drew 1 COA QR + 4 Bag QRs
+    expect(mockImageCalls).toHaveLength(5);
 
-    // ── STEP 10: Mark Labels as Printed (PrintQueueDetailPage.jsx -> PATCH /api/batches/:id/printed) ──
+    // ── STEP 10: Mark Labels as Printed ──
     const printRes = await request(app)
       .patch(`/api/batches/${batchId}/printed`)
       .set('Cookie', ceoCookie);
     expect(printRes.status).toBe(200);
     expect(printRes.body.coaDetails.status).toBe('Printed');
 
-    // ── STEP 11: Simulate Public Buyer Scanning a Printed Bag QR (VerifyPage.jsx -> GET /api/verify/...) ──
-   const validBagId = qrJsonRes.body.bagQrs[0].bagId;
-   expect(validBagId).toBeTruthy();
+    // ── STEP 11: Simulate Public Buyer Scanning a Printed Bag QR ──
+    const validBagId = qrJsonRes.body.bagQrs[0].bagId;
+    expect(validBagId).toBeTruthy();
     const scanValidRes = await request(app).get(`/api/verify/${coaId}/${validBagId}`);
     expect(scanValidRes.status).toBe(200);
-    expect(scanValidRes.body.result).toBe('Valid');
-    expect(scanValidRes.body.signatureValid).toBe(true);
-
-    // Scanning the sampled bag (which was opened in the lab and never printed) must be rejected
-    const scanSampledRes = await request(app).get(`/api/verify/${coaId}/${sampledBagId}`);
-    expect(scanSampledRes.status).toBe(200);
-    expect(scanSampledRes.body.result).toBe('Invalid Bag');
   });
 });

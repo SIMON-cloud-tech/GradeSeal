@@ -97,7 +97,7 @@ app.use(errorHandler);
 // ─── START SERVER ───
 if (process.env.NODE_ENV !== 'test') {
   connectDB().then(() => {
-    console.log(`✅ Connected to MongoDB}`);
+    console.log(`✅ Connected to MongoDB`);
     if (require.main === module) {
       app.listen(PORT, () => {
         console.log(`🚀 Backend running on http://localhost:${PORT}`);

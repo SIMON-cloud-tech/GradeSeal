@@ -14,8 +14,7 @@ exports.getCoaPdf = asyncHandler(async (req, res) => {
   if (!details || !details.coaData) throwError('This batch has no COA yet', 404);
 
   // Pass the data to the renderer
-  const pdf = await renderCoaPdf(details.coaData, details.verifyBaseUrl, details.signatureBase64);
-  
-  // Send it to the browser
+    // Everything on the certificate (including both signatures) comes from the signed coaData
+  const pdf = await renderCoaPdf(details.coaData, details.verifyBaseUrl);
   sendPdf(res, details.coaId, pdf);
 });

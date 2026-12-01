@@ -25,14 +25,13 @@ const loadApproved = async (id) => {
 // Light list of what will be printed (identifiers only, no images).
 exports.getPrintManifest = asyncHandler(async (req, res) => {
   const batch = await loadApproved(req.params.id);
-  const { coaId, verifyBaseUrl, pdfUrl, status } = batch.coaDetails;
+  const { coaId, verifyBaseUrl, status } = batch.coaDetails;
 
   const items = buildQrTargets(batch.toObject(), coaId, verifyBaseUrl).map(({ type, id }) => ({ type, id }));
 
   res.status(200).json({
     batchNo: batch.batchNo,
     coaId,
-    pdfUrl,
     status,
     sampledBagId: batch.sampledBagId,
     verifyBaseUrl,
@@ -97,14 +96,13 @@ exports.getLabelsPdf = asyncHandler(async (req, res) => {
 // Same QRs as JSON data URLs (for a custom label printer). Not used by the dashboard.
 exports.getQrLabels = asyncHandler(async (req, res) => {
   const batch = await loadApproved(req.params.id);
-  const { coaId, verifyBaseUrl, pdfUrl } = batch.coaDetails;
-
+  const { coaId, verifyBaseUrl } = batch.coaDetails;
   const { coaQr, bagQrs } = await buildBatchQrManifest(batch.toObject(), coaId, verifyBaseUrl);
 
   res.status(200).json({
     batchNo: batch.batchNo,
     coaId,
-    pdfUrl,
+    verifyBaseUrl,
     sampledBagId: batch.sampledBagId,
     total: bagQrs.length + 1,
     coaQr,

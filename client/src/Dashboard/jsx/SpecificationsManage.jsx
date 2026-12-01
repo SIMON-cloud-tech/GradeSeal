@@ -3,29 +3,28 @@
 import { useState, useEffect, useCallback, useMemo, memo, useReducer } from 'react';
 import { FiPlus, FiX, FiEdit, FiTrash2, FiSearch, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import '../css/SpecificationsManage.css';
+import StatusBanner from './StatusBanner.jsx';
 
 const API_URL = '/api/specifications';
 
 // ── Constants ──
 const ROWS_PER_PAGE = 10;
 
-const GEL_OPTIONS = ['', '+++', '++', '+'];
 const GEL_LABEL = { '+++': 'Thick (+++)', '++': 'Medium (++)', '+': 'Thin (+)', '': 'Not specified' };
 const RING_OPTIONS = ['', 'Pass', 'Fail'];
 
 const PARAM_FIELDS = [
-  { key: 'gelThickness', label: 'Gel Thickness', kind: 'enum',   options: GEL_OPTIONS },
+  { key: 'gelThickness', label: 'Gel Thickness (tick all accepted)', kind: 'multi' },
   { key: 'impurity',     label: 'Impurity %',    kind: 'range',  unit: '%'  },
   { key: 'rotation',     label: 'Specific Rotation', kind: 'range', unit: '°' },
-  { key: 'colour', label: 'Colour (comma-separated)', kind: 'text' },//to permit more than one color since the 
-  // gum can be a mix of colors
+  { key: 'colour', label: 'Colour (comma-separated)', kind: 'text' },
   { key: 'moisture',     label: 'Moisture %',    kind: 'range',  unit: '%'  },
   { key: 'diameter',     label: 'Diameter',      kind: 'range',  unit: 'mm' },
   { key: 'ringTest',     label: 'Ring Test',     kind: 'enum',   options: RING_OPTIONS },
 ];
 
 const blankSpec = () => ({
-  gelThickness: '',
+  gelThickness: [],
   impurity:  { min: '', max: '' },
   rotation:  { min: '', max: '' },
   colour:    [],
@@ -35,7 +34,7 @@ const blankSpec = () => ({
 });
 
 const INITIAL_GOV_FORM = { type: 'government', authority: '', region: '', product: '', limits: blankSpec() };
-const INITIAL_CLIENT_FORM = { type: 'client', client: '', product: '', limits: blankSpec() };
+const INITIAL_CLIENT_FORM = { type: 'client', client: '', product: '', grade: '', limits: blankSpec() };
 
 // ── State Reducer ──
 const stateReducer = (state, action) => {
@@ -112,6 +111,28 @@ const ParamInputs = ({ form, dispatch }) => (
   <div className="param-block">
     <div className="param-block-title">Parameter limits <span>(leave blank = not specified)</span></div>
     {PARAM_FIELDS.map(field => {
+        if (field.kind === 'multi') {
+        const cur = form.limits[field.key];
+        const picked = Array.isArray(cur) ? cur : (cur ? [cur] : []);
+        const toggle = (g) => dispatch({
+          type: 'SET_PARAM', field: field.key,
+          value: picked.includes(g) ? picked.filter(x => x !== g) : [...picked, g],
+        });
+        return (
+          <div key={field.key} className="form-group">
+            <label>{field.label}</label>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              {['+', '++', '+++'].map(g => (
+                <label key={g} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input type="checkbox" checked={picked.includes(g)} onChange={() => toggle(g)} />
+                  {GEL_LABEL[g]}
+                </label>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
       if (field.kind === 'enum') {
         return (
           <div key={field.key} className="form-group">
@@ -162,8 +183,8 @@ const ParamInputs = ({ form, dispatch }) => (
   </div>
 );
 
-// ── Modal Shell (FIXED SCROLLING) ──
-const SpecModal = ({ title, onCancel, onSubmit, form, dispatch, topFields, submitLabel }) => (
+// ── Modal Shell (FIXED SCROLLING & BANNER) ──
+const SpecModal = ({ title, onCancel, onSubmit, form, dispatch, topFields, submitLabel, banner, onClearBanner }) => (
   <div className="modal-overlay" onClick={onCancel}>
     <div className="modal-content spec-modal" onClick={e => e.stopPropagation()}>
       
@@ -176,6 +197,10 @@ const SpecModal = ({ title, onCancel, onSubmit, form, dispatch, topFields, submi
       <form onSubmit={onSubmit}>
         {/* Scrollable Body */}
         <div className="modal-body">
+          
+          {/* Show the banner INSIDE the modal if it exists */}
+          {banner && <StatusBanner banner={banner} onClose={onClearBanner} />}
+          
           {topFields.map(f => (
             <div key={f.key} className="form-group">
               <label>{f.label} *</label>
@@ -202,6 +227,7 @@ const SpecModal = ({ title, onCancel, onSubmit, form, dispatch, topFields, submi
 
 // ── Main Component ──
 const SpecificationsManage = () => {
+  const [banner, setBanner] = useState(null);
   const [state, dispatch] = useReducer(stateReducer, {
     standards: [], clientSpecs: [], loading: true,
     tab: 'standards', search: '', page: 1, modal: null, confirmDeleteId: null,
@@ -263,6 +289,10 @@ const SpecificationsManage = () => {
 
   const openEdit = useCallback((type) => (row) => {
     const payload = { ...row }; 
+    if (payload.limits) {
+      const g = payload.limits.gelThickness;
+      payload.limits = { ...payload.limits, gelThickness: Array.isArray(g) ? g : (g ? [g] : []) };
+    }
     
     // If colour is an array, join it into a comma-separated string for the text input
     if (payload.limits && Array.isArray(payload.limits.colour)) {
@@ -277,6 +307,7 @@ const SpecificationsManage = () => {
   const closeModal = useCallback(() => {
     dispatch({ type: 'SET_MODAL', payload: null });
     dispatch({ type: 'SET_CONFIRM_DELETE', payload: null });
+    setBanner(null); // Clear banner when closing
   }, []);
 
   // ── API: Submit ──
@@ -303,18 +334,24 @@ const SpecificationsManage = () => {
         method,
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(payload) // 3. Send the modified payload
+        body: JSON.stringify(payload)
       });
       
       if (!res.ok) {
         const errorData = await res.json();
-        throw new Error(errorData.message || 'Failed to save specification');
+        const error = new Error(errorData.message || 'Failed to save specification');
+        error.status = res.status;
+        throw error;
       }
 
       await fetchData(); 
       closeModal();
     } catch (err) {
-      alert(err.message);
+      setBanner({
+        type: err.status === 403 ? 'warning' : 'error',
+        title: err.status === 403 ? 'Permission Restricted' : 'Action Failed',
+        message: err.message,
+      });
     }
   }, [form, state.modal, fetchData, closeModal]);
 
@@ -330,12 +367,22 @@ const SpecificationsManage = () => {
         method: 'DELETE',
         credentials: 'include'
       });
-      if (!res.ok) throw new Error('Failed to delete specification');
+      
+      if (!res.ok) {
+        const errorData = await res.json();
+        const error = new Error(errorData.message || 'Failed to delete specification');
+        error.status = res.status;
+        throw error;
+      }
       
       await fetchData(); 
       dispatch({ type: 'SET_CONFIRM_DELETE', payload: null });
     } catch (err) {
-      alert(err.message);
+      setBanner({
+        type: err.status === 403 ? 'warning' : 'error',
+        title: err.status === 403 ? 'Permission Restricted' : 'Action Failed',
+        message: err.message,
+      });
     }
     void type;
   }, [state.confirmDeleteId, fetchData]);
@@ -360,6 +407,11 @@ const SpecificationsManage = () => {
           <FiPlus /> New Client Spec
         </button>
       </div>
+
+      {/* ── Page-level warning/error banner (shown when modal is closed) ── */}
+      {!state.modal && (
+        <StatusBanner banner={banner} onClose={() => setBanner(null)} />
+      )}
 
       {/* ── Card B: Main ── */}
       <div className="spec-main-card">
@@ -423,6 +475,8 @@ const SpecificationsManage = () => {
           onSubmit={handleSubmit}
           form={form}
           dispatch={formDispatch}
+          banner={banner}
+          onClearBanner={() => setBanner(null)}
           topFields={[
             { key: 'authority', label: 'Authority', placeholder: 'e.g. KEBS' },
             { key: 'region',    label: 'Region',    placeholder: 'e.g. Kenya' },
@@ -439,9 +493,12 @@ const SpecificationsManage = () => {
           onSubmit={handleSubmit}
           form={form}
           dispatch={formDispatch}
+          banner={banner}
+          onClearBanner={() => setBanner(null)}
           topFields={[
             { key: 'client',  label: 'Client',  placeholder: 'e.g. Acme EU' },
             { key: 'product', label: 'Product', placeholder: 'e.g. Gum Arabic' },
+            { key: 'grade',   label: 'Grade',   placeholder: 'e.g. A' },
           ]}
         />
       )}

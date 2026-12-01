@@ -14,6 +14,7 @@ import PrintQueueManage from './PrintQueue.jsx';
 import ScanLogs from './ScanLogs.jsx';
 import COAsManage from './CoasManage.jsx';
 import UsersKeysManage from './UserKeys.jsx';
+import SignaturePad from './SignaturePad.jsx';
 
 // ── Constants ──
 // Each item declares which roles can see it.
@@ -24,6 +25,7 @@ const MENU_ITEMS = [
   { id: 'scan-logs',      label: 'Scan Logs',      icon: FiActivity, component: ScanLogs,              roles: ['ceo', 'qa', 'operator'] },
   { id: 'coas',           label: 'COAs',           icon: FiFileText, component: COAsManage,            roles: ['ceo', 'qa', 'operator', 'buyer'] },
   { id: 'user-keys',      label: 'User Keys',      icon: FiKey,      component: UsersKeysManage,       roles: ['ceo'] },
+  { id: 'signature-pad',  label: 'Signature Pad',  icon: FiKey,      component: SignaturePad,          roles: ['ceo', 'qa', 'operator'] },
 ];
 
 const Dashboard = ({ setUser }) => {

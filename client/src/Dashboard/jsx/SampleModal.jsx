@@ -18,15 +18,24 @@ const PARAM_FIELDS = [
   { key: 'rotation',     label: 'Specific Rotation', kind: 'number' },
   { key: 'colour',       label: 'Colour',            kind: 'text' },
   { key: 'moisture',     label: 'Moisture %',        kind: 'number' },
-  { key: 'diameter',     label: 'Diameter (mm)',     kind: 'number' },
+  // UPDATED: diameter is a size RANGE (From - To in mm), so it gets its own kind: 'size'
+  { key: 'diameter',     label: 'Diameter (mm)',     kind: 'size' },
   { key: 'ringTest',     label: 'Ring Test',         kind: 'enum', options: ['', 'Pass', 'Fail'] },
 ];
 
+// UPDATED: the single `diameter` field is replaced by diameterFrom + diameterTo
 const INITIAL_FORM = {
-  gelThickness: '', impurity: '', rotation: '', colour: '', moisture: '', diameter: '', ringTest: '', comments: '', photo: null
+  gelThickness: '', impurity: '', rotation: '', colour: '', moisture: '',
+  diameterFrom: '', diameterTo: '',
+  ringTest: '', comments: '', photo: null
 };
 
 const hasValue = (v) => v !== undefined && v !== null && v !== '';
+
+// NEW: joins the two diameter boxes into one value, e.g. "1-40".
+// If only "From" is filled it is sent as a single number (treated as 40-40 by the server).
+const diameterValue = (f) =>
+  f.diameterFrom !== '' && f.diameterTo !== '' ? `${f.diameterFrom}-${f.diameterTo}` : f.diameterFrom;
 
 // A spec only counts if it actually has something to compare against
 function hasSpec(spec, kind) {
@@ -39,11 +48,27 @@ function hasSpec(spec, kind) {
 // Same rules as the backend (case-insensitive for enum/text). The backend is the real judge.
 function checkLimit(val, spec, kind) {
   if (!hasSpec(spec, kind) || val === '' || val === null) return true;
+
+  // UPDATED: the enum spec can now be a LIST of accepted values (gel thickness: ['++', '+++']).
+  // The measured value passes if it matches any one of them. A single string still works.
   if (kind === 'enum') {
-    return spec.toString().trim().toLowerCase() === val.toString().trim().toLowerCase();
+    const allowed = (Array.isArray(spec) ? spec : [spec]).map(s => s.toString().trim().toLowerCase());
+    return allowed.includes(val.toString().trim().toLowerCase());
   }
 
-  
+  // NEW: diameter. The measured range ("1-40") must sit INSIDE the spec range (e.g. 1 to 60).
+  if (kind === 'size') {
+    const n = String(val).match(/\d+(?:\.\d+)?/g);
+    if (!n) return false;
+    const a = parseFloat(n[0]);
+    const b = parseFloat(n[n.length - 1]);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    if (hasValue(spec.min) && lo < parseFloat(spec.min)) return false;
+    if (hasValue(spec.max) && hi > parseFloat(spec.max)) return false;
+    return true;
+  }
+
   if (kind === 'text') {
     // 1. Handle Array format (New multi-color specs)
     if (Array.isArray(spec)) {
@@ -93,7 +118,8 @@ const SampleModal = ({ batch, onClose, onSave }) => {
     let allGovPassed = true;
 
       PARAM_FIELDS.forEach(field => {
-      const val = formData[field.key];
+      // UPDATED: diameter is built from the From/To boxes; everything else reads its own field
+      const val = field.key === 'diameter' ? diameterValue(formData) : formData[field.key];
       const clientPass = checkLimit(val, clientSpec[field.key], field.kind);
       const govPass = checkLimit(val, govStandard[field.key], field.kind);
 
@@ -154,7 +180,8 @@ const SampleModal = ({ batch, onClose, onSave }) => {
         rotation: formData.rotation,
         colour: formData.colour,
         moisture: formData.moisture,
-        diameter: formData.diameter,
+        // UPDATED: was formData.diameter (that field no longer exists). Sends e.g. "1-40".
+        diameter: diameterValue(formData),
         ringTest: formData.ringTest,
       }));
 
@@ -191,7 +218,7 @@ const SampleModal = ({ batch, onClose, onSave }) => {
 
         {/* Fixed Header */}
         <div className="sm-header">
-          <h3>Record Results: {batch.batchNo}</h3>
+          <h3>Record Results: Batch {batch.batchNo} · Lot {batch.lotNo}</h3>
           <button type="button" className="sm-close-btn" onClick={onClose}>
             <FiX size={20} />
           </button>
@@ -236,7 +263,17 @@ const SampleModal = ({ batch, onClose, onSave }) => {
                   <div key={field.key} className="sm-grid-row">
                     <div className="sm-grid-label">{field.label}</div>
                     <div className="sm-grid-input">
-                      {field.kind === 'enum' ? (
+                      {/* UPDATED: three-way switch. 'size' = two boxes (From - To), 'enum' = dropdown, else a plain input */}
+                      {field.kind === 'size' ? (
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input type="number" step="any" min="0" placeholder="From" name="diameterFrom"
+                                 value={formData.diameterFrom} onChange={handleChange} required />
+                          <span>–</span>
+                          <input type="number" step="any" min="0" placeholder="To" name="diameterTo"
+                                 value={formData.diameterTo} onChange={handleChange} required />
+                          <span>mm</span>
+                        </div>
+                      ) : field.kind === 'enum' ? (
                         <select name={field.key} value={formData[field.key]} onChange={handleChange} required>
                           {field.options.map((o) => <option key={o} value={o}>{o || 'Select'}</option>)}
                         </select>

@@ -15,12 +15,12 @@ try {
     ? process.env.ED25519_PRIVATE_KEY.replace(/\\n/g, '\n')
     : fs.readFileSync(privateKeyPath, 'utf8');
   privateKey = crypto.createPrivateKey(pem);
-  publicKey = crypto.createPublicKey(privateKey); // derived from the private key, used by verifyCoaSignature
+  publicKey = crypto.createPublicKey(privateKey);
 } catch (err) {
   console.error('WARNING: Ed25519 private key not found or invalid. Approve will fail until it is set.');
 }
 
-// ── Version 1 (COAs issued before the change): only six fields were signed ──
+// ── Version 1 (oldest COAs): only six fields were signed ──
 const legacyPayload = (c) => JSON.stringify({
   coaId: c.coaId,
   batchNo: c.batchNo,
@@ -30,15 +30,24 @@ const legacyPayload = (c) => JSON.stringify({
   issuedAt: c.issuedAt,
 });
 
-// ── Version 2: everything the certificate states is signed ──
+// ── Version 2: batch details + client and standard limits ──
 const V2_FIELDS = [
   'signatureVersion', 'coaId', 'batchNo', 'lotNo', 'product', 'origin', 'palletNumber',
   'startingBagId', 'numberOfBags', 'sampledBagId', 'verdict', 'measurements', 'issuedAt',
   'clientName', 'clientLimits', 'standardAuthority', 'standardRegion', 'standardLimits',
 ];
 
+// ── Version 3: version 2 + everything else the Acacia template prints ──
+const V3_FIELDS = [
+  ...V2_FIELDS.filter((k) => k !== 'palletNumber'), // pallet no longer exists
+  'grade', 'sampleSize', 'remarks', 'resultsEnteredAt',
+  'sampledBy', 'analyzedBy', 'approvedBy',
+  'analystSignature', 'approverSignature',
+];
+
+const FIELDS_BY_VERSION = { 2: V2_FIELDS, 3: V3_FIELDS };
+
 // JSON text with keys sorted at every level, so the same data always gives the same string
-// no matter what order MongoDB returns the keys in. Undefined values are skipped.
 const canonical = (v) => {
   if (v === null) return 'null';
   if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonical(x))).join(',')}]`;
@@ -52,35 +61,22 @@ const canonical = (v) => {
 
 // The exact string that gets signed. Signing and verifying MUST use the same recipe.
 const buildPayload = (c) => {
-  if (c.signatureVersion === 2) {
-    return canonical(Object.fromEntries(V2_FIELDS.map((k) => [k, c[k]])));
-  }
+  const fields = FIELDS_BY_VERSION[c.signatureVersion];
+  if (fields) return canonical(Object.fromEntries(fields.map((k) => [k, c[k]])));
   return legacyPayload(c);
 };
 
-/**
- * Sign the COA data.
- * @returns {string|null} Base64url encoded signature
- */
+/** @returns {string|null} Base64url encoded signature */
 const signCoa = (coaData) => {
   if (!privateKey) return null;
-  // Ed25519 signing (the first argument 'null' is correct for Ed25519)
   return crypto.sign(null, Buffer.from(buildPayload(coaData)), privateKey).toString('base64url');
 };
 
-/**
- * Check a stored COA (the coaData saved on the batch at approval) against its signature.
- * @returns {boolean|null} true = genuine, false = altered, null = could not be checked
- */
+/** @returns {boolean|null} true = genuine, false = altered, null = could not be checked */
 const verifyCoaSignature = (coaData) => {
   if (!publicKey || !coaData || !coaData.signature) return null;
   try {
-    return crypto.verify(
-      null,
-      Buffer.from(buildPayload(coaData)),
-      publicKey,
-      Buffer.from(coaData.signature, 'base64url')
-    );
+    return crypto.verify(null, Buffer.from(buildPayload(coaData)), publicKey, Buffer.from(coaData.signature, 'base64url'));
   } catch {
     return false;
   }

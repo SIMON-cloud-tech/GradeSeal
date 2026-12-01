@@ -4,19 +4,19 @@ import { useState, useEffect, useCallback, useMemo, memo, useReducer, useRef } f
 import { FiPlus, FiX, FiChevronLeft, FiChevronRight, FiSearch, FiCheckCircle } from 'react-icons/fi';
 import SampleModal from './SampleModal.jsx';
 import '../css/BatchesManage.css';
+import StatusBanner from './StatusBanner.jsx';
 
 //Define the api base to use when fetching the batches and specifications from the server.
 const BATCH_API = '/api/batches';
 const SPEC_API = '/api/specifications';
 
 const INITIAL_FORM = {
-  productName: '', palletNumber: '', startingBagId: '', batchNo: '', lotNo: '', origin: '', numberOfBags: '', comments: '',
-  clientSpecId: '', standardId: ''
+  productName: '', startingBagId: '', batchNo: '', lotNo: '', origin: '', numberOfBags: '', comments: '',
+  clientSpecId: '', standardId: '',
 };
 
 const FORM_FIELDS = [
   { name: 'productName',   label: 'Product Name',              type: 'text',     required: true },
-  { name: 'palletNumber',  label: 'Pallet Number',             type: 'text',     required: true },
   { name: 'startingBagId', label: 'Starting Bag ID',           type: 'text',     required: true },
   { name: 'batchNo',       label: 'Batch No',                  type: 'text',     required: true },
   { name: 'lotNo',         label: 'Lot No',                    type: 'text',     required: true },
@@ -63,7 +63,7 @@ const stateReducer = (state, action) => {
 };
 
 // ── Batch Row ──
-const BatchRow = memo(({ batch, busy, onSample, onApprove, onViewCoa }) => (
+const BatchRow = memo(({ batch, busy, onSample, canApprove, onApprove, onViewCoa }) => (
   <tr className="batch-row">
     <td>{batch.batchNo}</td>
     <td>{batch.lotNo}</td>
@@ -77,12 +77,15 @@ const BatchRow = memo(({ batch, busy, onSample, onApprove, onViewCoa }) => (
     </td>
     <td>
       <div className="row-actions">
+        
+        {/* Only show Sample if Awaiting Sample */}
         {batch.qcStatus === 'Awaiting Sample' && (
           <button className="sample-btn" type="button" disabled={busy} onClick={() => onSample(batch)}>
-            {busy ? 'Drawing bag...' : 'Sample'}
+            {busy ? 'Picking...' : 'Sample'}
           </button>
         )}
-        {batch.qcStatus === 'Pending Approval' && (
+         {/* Only show Approve if Pending AND user has permission */}
+        {batch.qcStatus === 'Pending Approval' && canApprove && (
           <button className="approve-btn" type="button" disabled={busy} onClick={() => onApprove(batch)}>
             <FiCheckCircle /> {busy ? 'Approving...' : 'Approve'}
           </button>
@@ -112,11 +115,26 @@ const BatchesManage = () => {
   const [formData, formDispatch] = useReducer(formReducer, INITIAL_FORM);
   const [selectedBatchForSample, setSelectedBatchForSample] = useState(null);
   const [busyBatchId, setBusyBatchId] = useState(null); 
+  const [banner, setBanner] = useState(null);
+  const [userRole, setUserRole] = useState(null);
 
-  // Ignore responses from older requests (fast typing can return them out of order)
+// Ignore responses from older requests (fast typing can return them out of order)
   const latestRequest = useRef(0);
 
-  // ── API: Fetch Batches ──
+    // Fetch user role on mount
+    useEffect(() => {
+    fetch('/api/profile', { credentials: 'include' })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        const role = data?.user?.role ?? data?.role; // the API nests it under "user"
+        if (role) setUserRole(role);
+      })
+      .catch(() => {});
+  }, []);
+
+const canApprove = userRole === 'ceo' || userRole === 'qa';
+
+// FETCHES batches from the backend
   const fetchBatches = useCallback(async (searchQuery = '') => {
     const requestId = ++latestRequest.current;
     dispatch({ type: 'SET_LOADING', payload: true });
@@ -171,7 +189,12 @@ const BatchesManage = () => {
       await fetchBatches(state.search);
       return true;
     } catch (err) {
-      alert(err.message);
+      
+      setBanner({
+       type: err.status === 403 ? 'warning' : 'error',
+       title: err.status === 403 ? 'Permission Restricted': 'Action Failed', message: err.message,
+      });
+
       return false;
     }
   };
@@ -188,7 +211,12 @@ const BatchesManage = () => {
       const batchWithBag = await res.json(); // includes sampledBagId + populated spec limits
       setSelectedBatchForSample(batchWithBag);
     } catch (err) {
-      alert(err.message);
+      setBanner({
+           type: err.status === 403 ? 'warning' : 'error',
+           title: err.status === 403 ? 'Permission Restricted' : 'Action Failed',
+           message: err.message,
+          });
+
     } finally {
       setBusyBatchId(null);
     }
@@ -211,7 +239,11 @@ const BatchesManage = () => {
       await fetchBatches(state.search);
     } catch (err) {
       console.error('Failed to approve:', err);
-      alert(err.message);
+      setBanner({
+        type: err.status === 403 ? 'warning' : 'error',
+        title: err.status === 403 ? 'Permission Restricted' : 'Action Failed',
+        message: err.message,
+      });
     } finally {
       setBusyBatchId(null);
     }
@@ -255,6 +287,11 @@ const BatchesManage = () => {
         <button className="new-batch-btn" onClick={handleOpenForm}><FiPlus /> New Batch</button>
       </div>
 
+      {/* ── SPOT 1: Page-level Banner (shows Sample / Approve errors above the table) ── */}
+      {!state.showForm && (
+        <StatusBanner banner={banner} onClose={() => setBanner(null)} />
+      )}
+
       {/* ── Card B: Batches Table ── */}
       <div className="batches-recents-card">
         <h3 className="recents-title">Recent Batches</h3>
@@ -271,6 +308,7 @@ const BatchesManage = () => {
                   key={batch._id}
                   batch={batch}
                   busy={busyBatchId === batch._id}
+                  canApprove={canApprove}
                   onSample={handleOpenSampleModal}
                   onApprove={handleApprove}
                   onViewCoa={handleViewCoa}
@@ -306,6 +344,8 @@ const BatchesManage = () => {
 
               {/* ── SCROLLABLE BODY (2-Column Grid) ── */}
               <div className="modal-body-scroll">
+                {/* ── SPOT 2: Modal Banner (shows validation / duplicate batch errors inside the form) ── */}
+                <StatusBanner banner={banner} onClose={() => setBanner(null)} />
                 <div className="form-grid">
                   {FORM_FIELDS.map(field => {
                     if (field.type === 'select') {

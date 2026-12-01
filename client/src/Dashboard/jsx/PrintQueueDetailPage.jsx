@@ -126,13 +126,13 @@ const PrintQueueDetailPage = () => {
           </button>
           <div>
             <h2>{data.coaId}</h2>
-            <p>Batch {data.batch?.batchNo} · {data.batch?.client || 'No client'}</p>
+            <p>Batch {data.batch?.batchNo} · Lot {data.batch?.lotNo} · {data.batch?.client || 'No client'}</p>
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          {data.coaPdfUrl && (
-            <a href={data.coaPdfUrl} target="_blank" rel="noreferrer" style={secondaryBtn}>
+          {data.coaId && (
+            <a href={`${BATCH_API}/${coaId}/coa.pdf`} target="_blank" rel="noreferrer" style={secondaryBtn}>
               <FiDownload /> COA PDF
             </a>
           )}

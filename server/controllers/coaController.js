@@ -25,7 +25,6 @@ const toCoaView = (b) => ({
   comments: b.sampleComments,
   photoUrl: b.sampleImageUrl,
   qrCount: b.coaDetails.qrCount,
-  coaPdfUrl: b.coaDetails.pdfUrl,
   status: b.coaDetails.status, // 'Approved' | 'Printed'
   lastPrintedAt: b.coaDetails.lastPrintedAt || null,
   createdAt: b.coaDetails.generatedAt || b.updatedAt,
@@ -38,7 +37,6 @@ const toCoaDetail = (b) => {
     ...toCoaView(b),
     productName: b.productName,
     origin: b.origin,
-    palletNumber: b.palletNumber,
     numberOfBags: b.numberOfBags,
     startingBagId: b.startingBagId,
     measurements: b.measurements || {},

@@ -3,33 +3,14 @@ const mongoose = require('mongoose');
 
 // Sub-schema for the 8 parameter limits
 const limitsSchema = new mongoose.Schema({
-  gelThickness: { type: String, default: '' }, // '+++', '++', '+'
-  
-  // Changed from String to Number for correct math comparisons
-  impurity:  { min: Number, max: Number }, 
-  rotation:  { min: Number, max: Number }, 
-  moisture:  { min: Number, max: Number }, 
-  diameter:  { min: Number, max: Number }, 
-  
+  gelThickness: { type: [String], default: [] },
+  impurity:  { min: Number, max: Number },
+  rotation:  { min: Number, max: Number },
+  moisture:  { min: Number, max: Number },
+  diameter:  { min: Number, max: Number },
   colour: { type: [String], default: [] },
   ringTest:  { type: String, default: '' } // 'Pass', 'Fail'
 }, { _id: false });
-
-// Auto-swap Min and Max if they are entered backwards
-limitsSchema.pre('save', function(next) {
-  const numericFields = ['impurity', 'rotation', 'moisture', 'diameter'];
-  
-  numericFields.forEach(field => {
-    if (this[field] && this[field].min != null && this[field].max != null) {
-      if (this[field].min > this[field].max) {
-        // Swap them
-        const temp = this[field].min;
-        this[field].min = this[field].max;
-        this[field].max = temp;
-      }
-    }
-  });
-});
 
 const specSchema = new mongoose.Schema({
   type: {
@@ -37,20 +18,31 @@ const specSchema = new mongoose.Schema({
     enum: ['client', 'government'],
     required: true
   },
-  
   // ── Client Spec Fields ──
-  client: { type: String, trim: true }, // e.g. "Acme EU"
-  
+  client: { type: String, trim: true },
+  grade: { type: String, trim: true },
   // ── Government Standard Fields ──
-  authority: { type: String, trim: true }, // e.g. "KEBS"
-  region: { type: String, trim: true },    // e.g. "Kenya"
-  
+  authority: { type: String, trim: true },
+  region: { type: String, trim: true },
   // ── Shared Fields ──
-  product: { type: String, required: true, trim: true }, // e.g. "Gum Arabic"
-  
+  product: { type: String, required: true, trim: true },
   limits: { type: limitsSchema, required: true }
-  
 }, { timestamps: true });
+
+// Auto-swap Min and Max if they are entered backwards (no `next` needed)
+specSchema.pre('save', function() {
+  if (!this.limits) return;
+
+  const numericFields = ['impurity', 'rotation', 'moisture', 'diameter'];
+  numericFields.forEach(field => {
+    const range = this.limits[field];
+    if (range && range.min != null && range.max != null && range.min > range.max) {
+      const temp = range.min;
+      range.min = range.max;
+      range.max = temp;
+    }
+  });
+});
 
 // Index for faster lookups
 specSchema.index({ type: 1, product: 1 });

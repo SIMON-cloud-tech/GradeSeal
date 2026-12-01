@@ -3,6 +3,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { register, login, getProfile, logout } = require('../controllers/authController');
 const authMiddleware = require('../middleware/authMiddleware');
+const { saveMySignature } = require('../controllers/userController');
 
 const router = express.Router();
 
@@ -31,6 +32,7 @@ const registerLimiter = rateLimit({
 router.post('/register', registerLimiter, register);
 router.post('/login', loginLimiter, login);
 router.get('/profile', authMiddleware, getProfile);
+router.put('/profile/signature', authMiddleware, saveMySignature);
 router.post('/logout', logout);
 
 module.exports = router;

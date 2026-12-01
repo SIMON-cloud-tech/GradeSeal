@@ -183,3 +183,16 @@ exports.getSystemKeys = asyncHandler(async (req, res) => {
     publicKey,
   });
 });
+
+// ──────────────────────────────────────────────────────────────
+// @desc    Save the logged-in user's own signature (PNG drawn on the signature pad)
+// @route   PUT /api/profile/signature
+// @access  Any logged-in user (it only ever writes to the caller's own account)
+// ──────────────────────────────────────────────────────────────
+exports.saveMySignature = asyncHandler(async (req, res) => {
+  const sig = typeof req.body?.signature === 'string' ? req.body.signature : '';
+  if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig)) throwError('Signature must be a PNG image', 400);
+  if (sig.length > 100000) throwError('Signature image is too large', 400);
+  await User.updateOne({ _id: req.user._id }, { $set: { signature: sig } });
+  res.status(200).json({ message: 'Signature saved' });
+});

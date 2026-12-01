@@ -35,20 +35,50 @@ const fmtRotation = (v) => {
   return `${n > 0 ? '+' : ''}${n}°`;
 };
 
+// dd/mm/yyyy in Nairobi time, from a stored ISO date
+const fmtDate = (v) => {
+  if (!v) return '—';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-GB', { timeZone: 'Africa/Nairobi' });
+};
+// "Name - Title" for the Sampled By / Analyzed By cells
+const person = (p) => (p && p.name ? `${p.name}${p.title ? ` - ${p.title}` : ''}` : '—');
+// Signature images are stored as PNG data URLs
+const sigBuffer = (v) => {
+  try { return typeof v === 'string' && v.startsWith('data:image') ? Buffer.from(v.split(',')[1], 'base64') : null; }
+  catch { return null; }
+};
+
 const stripSlash = (u) => String(u).replace(/\/+$/, '');
+
+// NEW: gel thickness wording for each grade
+const GEL_TEXT = { '+': '(+) Thin', '++': '(++) Medium', '+++': '(+++) Thick' };
+
+// NEW: diameter result. Stored as "1-40" (a size range) and printed as "1–40 mm"; a single number prints as "40 mm"
+const fmtDiameter = (v) => {
+  if (!v) return '—';
+  const n = String(v).match(/\d+(?:\.\d+)?/g);
+  if (!n) return String(v);
+  return n.length === 1 || n[0] === n[n.length - 1] ? `${n[0]} mm` : `${n[0]}–${n[n.length - 1]} mm`;
+};
 
 // DATA: Format a limit to match your template style
 const fmtLimit = (l, paramKey) => {
   if (l === undefined || l === null || l === '') return '—';
   if (paramKey === 'colour') return 'Glassy, Light Brown, or Amber';
-  if (paramKey === 'gelThickness') return '(++) Medium or (+++) Thick';
+  // UPDATED: built from the accepted grades saved on the spec (e.g. ['++','+++'] -> "(++) Medium or (+++) Thick")
+  if (paramKey === 'gelThickness') {
+    const list = (Array.isArray(l) ? l : [l]).filter(Boolean).map((g) => GEL_TEXT[g] || g);
+    return list.length ? list.join(' or ') : '—';
+  }
   if (typeof l === 'object') {
     const min = l.min !== undefined && l.min !== null && l.min !== '' ? l.min : null;
     const max = l.max !== undefined && l.max !== null && l.max !== '' ? l.max : null;
     const deg = paramKey === 'rotation' ? '°' : '';
-    if (min !== null && max !== null) return `${min}${deg} to ${max}${deg}`;
-    if (max !== null) return `≤ ${max}${deg}`;
-    if (min !== null) return `≥ ${min}${deg}`;
+    const u = paramKey === 'diameter' ? ' mm' : ''; // NEW: unit on the diameter limits
+    if (min !== null && max !== null) return `${min}${deg} to ${max}${deg}${u}`;
+    if (max !== null) return `≤ ${max}${deg}${u}`;
+    if (min !== null) return `≥ ${min}${deg}${u}`;
     return '—';
   }
   return String(l);
@@ -69,7 +99,8 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
     { label: 'Colour', result: Array.isArray(measurements.colour) ? measurements.colour.join(', ') : (measurements.colour || '—'), spec: fmtLimit(clientLimits.colour, 'colour'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Moisture Content', result: measurements.moisture || '—', spec: fmtLimit(clientLimits.moisture, 'moisture'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: '% Impurity', result: measurements.impurity || '—', spec: fmtLimit(clientLimits.impurity, 'impurity'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
-    { label: 'Diameter (Size Uniformity)', result: measurements.diameter || '—', spec: fmtLimit(clientLimits.diameter, 'diameter'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
+    // UPDATED: diameter prints as a range, e.g. "1–40 mm"
+    { label: 'Diameter (Size Uniformity)', result: fmtDiameter(measurements.diameter), spec: fmtLimit(clientLimits.diameter, 'diameter'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Stability', result: measurements.stability || 'Stable', spec: 'Stable — no visible degradation', conforms: 'Y' },
   ];
 
@@ -168,13 +199,12 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
     // ── 3. SAMPLE INFORMATION ──
     let y = heading('SAMPLE INFORMATION', 142);
     const iw = [77.5, 185, 77.5, 185];
-    // DATA: values (unchanged from your version)
     const info = [
-      ['COA No:', c.coaId, 'Date Issued:', new Date().toLocaleDateString()],
-      ['Sample / Batch No:', c.batchNo, 'Date Sampled:', new Date(c.issuedAt).toLocaleDateString()],
+      ['COA No:', c.coaId, 'Date Issued:', fmtDate(c.issuedAt)],
+      ['Sample / Batch No:', c.batchNo, 'Date Sampled:', fmtDate(c.resultsEnteredAt)],
       ['Product Name:', c.product, 'Origin:', c.origin],
-      ['Grade:', 'A', 'Sample Size:', '2KG'],
-      ['Sampled By:', 'QC Intern', 'Analyzed By:', 'QC Intern'],
+      ['Grade:', c.grade || '—', 'Sample Size:', c.sampleSize || '—'],
+      ['Sampled By:', person(c.sampledBy), 'Analyzed By:', person(c.analyzedBy)],
     ];
     info.forEach((r) => {
       const h = rowH(r.map((s, i) => ({ s, w: iw[i], font: i % 2 === 0 ? 'B' : 'R' })), 22);
@@ -220,7 +250,7 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
 
     // ── 6. REMARKS ──
     y += 10;
-    const remarks = c.discrepancyNote || 'Sample analyzed successfully.'; // DATA
+    const remarks = c.remarks || 'Sample analyzed successfully.';
     pdf.font('B').fontSize(BODY);
     const rLabel = pdf.widthOfString('Remarks: ');
     txt('Remarks:', L, y, { font: 'B' });
@@ -231,21 +261,22 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
     y = heading('AUTHORIZATION', y);
     y += 6;
     const mid = L + W / 2;
+    const analyst = c.analyzedBy || {};
+    const approver = c.approvedBy || {};
+    const analystSig = sigBuffer(c.analystSignature);
+    const approverSig = sigBuffer(signatureBase64 || c.approverSignature);
+
     // Left: analyst
-    txt('Analyzed by (Signature): QC Intern', L, y);                      // DATA
-    txt('Name: Simon Mwangangi', L, y + 50);                               // DATA
-    txt(`Date: ${new Date().toLocaleDateString()}`, L + 150, y + 50);     // DATA
+    txt(`Analyzed by: ${analyst.title || ''}`, L, y);
+    if (analystSig) pdf.image(analystSig, L, y + 14, { fit: [100, 30] });
+    txt(`Name: ${analyst.name || '—'}`, L, y + 50);
+    txt(`Date: ${fmtDate(c.resultsEnteredAt)}`, L + 150, y + 50);
+
     // Right: approver
-    txt('Approved by (QA/Lab Manager): QA MANAGER', mid + 10, y);          // DATA
-    if (signatureBase64) {
-      try {
-        pdf.image(Buffer.from(signatureBase64.split(',')[1], 'base64'), mid + 10, y + 14, { fit: [100, 30] });
-      } catch (err) {
-        console.error('Failed to draw signature:', err);
-      }
-    }
-    txt('Name: SYLVIA NAMBASO LEMOMO', mid + 10, y + 50);                  // DATA
-    txt(`Date: ${new Date().toLocaleDateString()}`, mid + 175, y + 50);    // DATA
+    txt(`Approved by: ${approver.title || ''}`, mid + 10, y);
+    if (approverSig) pdf.image(approverSig, mid + 10, y + 14, { fit: [100, 30] });
+    txt(`Name: ${approver.name || '—'}`, mid + 10, y + 50);
+    txt(`Date: ${fmtDate(c.issuedAt)}`, mid + 175, y + 50);
 
     // ── 8. QR (centre, bottom) and FOOTER ──
     pdf.image(qrBuf, L + W / 2 - 25, pdf.page.height - 98, { fit: [50, 50] });

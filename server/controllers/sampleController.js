@@ -2,6 +2,7 @@
 const Batch = require('../models/Batch');
 const uploadToCloudinary = require('../utils/uploadToCloudinary');
 const { listBagIds, pickRandomBag } = require('../utils/bagId');
+const { actor } = require('../utils/roleTitles');
 const { asyncHandler, throwError } = require('../utils/errorHandler');
 
 const PARAMS = ['gelThickness', 'impurity', 'rotation', 'colour', 'moisture', 'diameter', 'ringTest'];
@@ -10,25 +11,37 @@ const RANGE = ['impurity', 'rotation', 'moisture', 'diameter'];
 const has = (v) => v !== undefined && v !== null && v !== '';
 const norm = (v) => String(v ?? '').trim().toLowerCase();
 
+const specified = (v) => (Array.isArray(v) ? v.filter(has).length > 0 : has(v)); // [] = not specified
+const toList = (v) => (Array.isArray(v) ? v : [v]).filter(has).map(norm);
+
+// "1-40", "1 – 40" or "40" -> { lo, hi }
+const parseRange = (v) => {
+  const n = String(v ?? '').match(/\d+(?:\.\d+)?/g);
+  if (!n) return null;
+  const a = parseFloat(n[0]);
+  const b = parseFloat(n[n.length - 1]);
+  return { lo: Math.min(a, b), hi: Math.max(a, b) };
+};
+
 const withinSpec = (m, limits = {}) => {
+  // Gel thickness (list of accepted grades), colour (any match) and ring test
   for (const k of EXACT) {
-    if (has(limits[k])) {
-      // Special handling for colour (array vs array)
-      if (k === 'colour') {
-        const userColors = Array.isArray(m[k]) ? m[k] : [norm(m[k])];
-        const specColors = Array.isArray(limits[k]) ? limits[k].map(norm) : [norm(limits[k])];
-        // Fail if NONE of the user's colors match the spec
-        const hasMatch = userColors.some(c => specColors.includes(c));
-        if (!hasMatch) return false;
-      } else {
-        // Standard exact match (gelThickness, ringTest)
-        if (norm(m[k]) !== norm(limits[k])) return false;
-      }
-    }
+    if (!specified(limits[k])) continue;
+    const allowed = toList(limits[k]);
+    const got = Array.isArray(m[k]) ? m[k].map(norm) : [norm(m[k])];
+    if (!got.some((g) => allowed.includes(g))) return false;
   }
   for (const k of RANGE) {
     const l = limits[k];
     if (!l || (!has(l.min) && !has(l.max))) continue;
+    if (k === 'diameter') {
+      // The measured size range must sit inside the spec range
+      const r = parseRange(m[k]);
+      if (!r) return false;
+      if (has(l.min) && r.lo < parseFloat(l.min)) return false;
+      if (has(l.max) && r.hi > parseFloat(l.max)) return false;
+      continue;
+    }
     const v = parseFloat(m[k]);
     if (Number.isNaN(v)) return false;
     if (has(l.min) && v < parseFloat(l.min)) return false;
@@ -59,7 +72,7 @@ exports.assignSampleBag = asyncHandler(async (req, res) => {
   const updated = await withSpecs(
     Batch.findOneAndUpdate(
       { _id: doc._id, qcStatus: 'Awaiting Sample', sampledBagId: { $in: [null, ''] } },
-      { $set: { sampledBagId: bagId } },
+      { $set: { sampledBagId: bagId, sampledBy: actor(req.user) } },
       { new: true }
     )
   );
@@ -138,6 +151,9 @@ if (measurements.colour) {
         ...(discrepancyNote && { discrepancyNote }),
         measurements,
         verdict: verdict,
+        analyzedBy: actor(req.user),
+        resultsEnteredAt: new Date(),
+        sampleSize: '100g',
         qcStatus: 'Pending Approval',
       },
     },

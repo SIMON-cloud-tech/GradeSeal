@@ -9,7 +9,7 @@ const asyncHandler = (fn) => (req, res, next) => {
 // Turns common Mongo / Mongoose / Multer failures into readable messages,
 // because the frontend shows err.message straight to the user.
 const errorHandler = (err, req, res, next) => {
-  console.error('❌ Error:', err.message || err);
+  console.error('❌ Error:', err.stack || err);
 
   if (res.headersSent) return next(err);
 

@@ -23,7 +23,7 @@ module.exports = async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
 
     // Role and status come from the database on every request, so suspending someone takes effect at once
-    const user = await User.findById(decoded.id).select('role status');
+    const user = await User.findById(decoded.id).select('name email role status');
     if (!user) {
       return res.status(401).json({ message: 'User no longer exists' });
     }
@@ -31,7 +31,7 @@ module.exports = async (req, res, next) => {
       return res.status(403).json({ message: 'Account is suspended' });
     }
 
-    req.user = { id: decoded.id, email: decoded.email, role: user.role };
+    req.user = { id: decoded.id, _id: decoded.id, email: user.email, name: user.name, role: user.role };
     next();
   } catch (err) {
     // Only a bad/expired token is a 401. A database failure must not look like "logged out".

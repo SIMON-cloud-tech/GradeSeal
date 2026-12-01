@@ -7,6 +7,7 @@ const { asyncHandler, throwError } = require('../utils/errorHandler');
 
 const STATUSES = ['Awaiting Sample', 'Pending Approval', 'Approved', 'Recalled'];
 const MAX_BAGS = 10000;
+const SAFE_ID = /^[A-Za-z0-9._-]+$/;
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -21,32 +22,35 @@ exports.createBatch = asyncHandler(async (req, res) => {
   const b = req.body || {};
 
   // Whitelist: qcStatus, sampledBagId, verdict etc. can never be set from the client here
-  const data = {
+    const data = {
     batchNo: str(b.batchNo),
     lotNo: str(b.lotNo),
     productName: str(b.productName),
     origin: str(b.origin),
-    palletNumber: str(b.palletNumber),
     startingBagId: str(b.startingBagId),
-    comments: b.comments ? [b.comments] : [],
+    comments: str(b.comments),
     numberOfBags: Number(b.numberOfBags),
     clientSpecId: str(b.clientSpecId),
     standardId: str(b.standardId),
   };
 
-  const missing = ['batchNo', 'lotNo', 'productName', 'origin', 'palletNumber', 'startingBagId']
+  const missing = ['batchNo', 'lotNo', 'productName', 'origin', 'startingBagId']
     .filter((k) => !data[k]);
   if (missing.length) throwError(`Missing required field(s): ${missing.join(', ')}`, 400);
 
-  if (!Number.isInteger(data.numberOfBags) || data.numberOfBags < 1 || data.numberOfBags > MAX_BAGS) {
-    throwError(`Number of bags must be a whole number between 1 and ${MAX_BAGS}`, 400);
+  if (!SAFE_ID.test(data.batchNo) || !SAFE_ID.test(data.lotNo)) {
+    throwError('Batch and lot numbers may only contain letters, numbers, dots, dashes and underscores (no spaces or "/")', 400);
+  }
+  data.lotKey = `${data.batchNo}|${data.lotNo}`.toLowerCase();
+  if (await Batch.exists({ lotKey: data.lotKey })) {
+    throwError(`Batch ${data.batchNo}, lot ${data.lotNo} already exists`, 409);
   }
 
   // The same helper that sampling and printing use, so a bad ID can never get saved
   try {
     listBagIds(data.startingBagId, data.numberOfBags);
   } catch {
-    throwError('Starting Bag ID must end in a number, e.g. BAG-0001', 400);
+        throwError('Starting Bag ID must end in a number and be at least as large as the number of bags, e.g. BAG-0100 for 100 bags', 400);
   }
 
   if (!mongoose.isValidObjectId(data.clientSpecId) || !mongoose.isValidObjectId(data.standardId)) {
@@ -92,7 +96,8 @@ exports.getBatches = asyncHandler(async (req, res) => {
     ];
   }
 
-  const batches = await populateSpecs(Batch.find(query))
+    const batches = await populateSpecs(Batch.find(query))
+    .select('-coaDetails.coaData.analystSignature -coaDetails.coaData.approverSignature')
     .sort({ createdAt: -1 })
     .limit(500)
     .lean();

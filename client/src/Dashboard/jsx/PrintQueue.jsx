@@ -81,7 +81,7 @@ const PrintQueue = () => {
 
             <div className="pq-card-body">
               <div className="pq-card-row">
-                <span className="pq-label">Batch:</span> {coa.batch?.batchNo || 'N/A'}
+               <span className="pq-label">Batch / Lot:</span> {coa.batch?.batchNo || 'N/A'} / {coa.batch?.lotNo || 'N/A'}
               </div>
               <div className="pq-card-row">
                 <span className="pq-label">Client:</span> {coa.batch?.client || 'N/A'}

@@ -270,13 +270,13 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
     txt(`Analyzed by: ${analyst.title || ''}`, L, y);
     if (analystSig) pdf.image(analystSig, L, y + 14, { fit: [100, 30] });
     txt(`Name: ${analyst.name || '—'}`, L, y + 50);
-    txt(`Date: ${fmtDate(c.resultsEnteredAt)}`, L + 150, y + 50);
+    txt(`Date: ${fmtDate(c.resultsEnteredAt)}`, L, y + 66);
 
     // Right: approver
     txt(`Approved by: ${approver.title || ''}`, mid + 10, y);
     if (approverSig) pdf.image(approverSig, mid + 10, y + 14, { fit: [100, 30] });
     txt(`Name: ${approver.name || '—'}`, mid + 10, y + 50);
-    txt(`Date: ${fmtDate(c.issuedAt)}`, mid + 175, y + 50);
+    txt(`Date: ${fmtDate(c.issuedAt)}`, mid + 10, y + 66);
 
     // ── 8. QR (centre, bottom) and FOOTER ──
     pdf.image(qrBuf, L + W / 2 - 25, pdf.page.height - 98, { fit: [50, 50] });

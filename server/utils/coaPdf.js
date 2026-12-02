@@ -96,7 +96,7 @@ const renderCoaPdf = async (coaData, verifyBaseUrl, signatureBase64 = null) => {
   const ROWS = [
     { label: 'Specific Rotation [α]D', result: fmtRotation(measurements.rotation), spec: fmtLimit(clientLimits.rotation, 'rotation'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Gel Thickness', result: measurements.gelThickness || '—', spec: fmtLimit(clientLimits.gelThickness, 'gelThickness'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
-    { label: 'Colour', result: Array.isArray(measurements.colour) ? measurements.colour.join(', ') : (measurements.colour || '—'), spec: fmtLimit(clientLimits.colour, 'colour'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
+    { label: 'Colour', result: measurements.colour ? (Array.isArray(measurements.colour) ? measurements.colour : [measurements.colour]).map((v) => String(v).replace(/\b\w/g, (ch) => ch.toUpperCase())).join(', ') : '—', spec: fmtLimit(clientLimits.colour, 'colour'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: 'Moisture Content', result: measurements.moisture || '—', spec: fmtLimit(clientLimits.moisture, 'moisture'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     { label: '% Impurity', result: measurements.impurity || '—', spec: fmtLimit(clientLimits.impurity, 'impurity'), conforms: c.verdict === 'Pass' ? 'Y' : 'N' },
     // UPDATED: diameter prints as a range, e.g. "1–40 mm"

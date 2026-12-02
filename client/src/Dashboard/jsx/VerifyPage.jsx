@@ -107,11 +107,20 @@ const VerifyPage = () => {
               </div>
 
               <h4 style={styles.h4}>Test results</h4>
-              {PARAMS.map(([key, label]) => (
-                <div key={key} style={styles.row}>
-                  <span style={styles.label}>{label}</span><strong>{d.measurements?.[key] || '—'}</strong>
-                </div>
-              ))}
+              {PARAMS.map(([key, label]) => {
+                const raw = d.measurements?.[key];
+                const val = Array.isArray(raw)
+                  ? raw.map((item) => String(item).replace(/\b\w/g, (c) => c.toUpperCase())).join(', ')
+                  : key === 'colour' && raw
+                    ? String(raw).replace(/\b\w/g, (c) => c.toUpperCase())
+                    : raw;
+                return (
+                  <div key={key} style={styles.row}>
+                    <span style={styles.label}>{label}</span><strong>{val || '—'}</strong>
+                  </div>
+                );
+              })}
+
             </>
           )}
         </div>

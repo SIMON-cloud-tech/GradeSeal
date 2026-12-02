@@ -30,12 +30,13 @@ const generateQRBuffer = (data, opts = {}) =>
  */
 const buildQrTargets = (batch, coaId, baseUrl) => {
   const base = stripSlash(baseUrl);
-  const targets = [{ type: 'COA', id: coaId, qrUrl: `${base}/verify/${coaId}` }];
+  const encodedCoa = encodeURIComponent(coaId);
+   const targets = [{ type: 'COA', id: coaId, qrUrl: `${base}/verify/${encodedCoa}` }];
 
   listBagIds(batch.startingBagId, batch.numberOfBags)
     .filter((bagId) => bagId !== batch.sampledBagId)
     .forEach((bagId) => {
-      targets.push({ type: 'Bag', id: bagId, qrUrl: `${base}/verify/${coaId}/${bagId}` });
+            targets.push({ type: 'Bag', id: bagId, qrUrl: `${base}/verify/${encodeURIComponent(coaId)}/${encodeURIComponent(bagId)}` });
     });
 
   return targets;

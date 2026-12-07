@@ -53,6 +53,11 @@ const lookupIp = async (ip) => {
 // @desc    Get scan logs (admin dashboard)
 // @route   GET /api/scanlogs?search=
 exports.getScanLogs = asyncHandler(async (req, res) => {
+  // Automatically cleans out existing Google-Read-Aloud / bot rows from MongoDB
+  await ScanLog.deleteMany({
+    device: { $regex: BOT_REGEX },
+  });
+
   const search = clean(req.query.search);
   let query = {};
 

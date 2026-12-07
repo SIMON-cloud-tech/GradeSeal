@@ -30,7 +30,7 @@ const parseDevice = (ua) => {
   return `${os} • ${browser}`;
 };
 
-// Resolve IP to City & Country via HTTPS (Commercial-friendly, no API key needed)
+// Resolve IP to City & Country via HTTPS
 const lookupIp = async (ip) => {
   try {
     const cleanIp = (ip || '').replace(/^::ffff:/, '').split(',')[0].trim();

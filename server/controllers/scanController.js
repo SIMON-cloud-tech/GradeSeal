@@ -10,7 +10,7 @@ const clean = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) 
 // Catch Google Read Aloud, link previewers (WhatsApp/Facebook), and crawlers
 const BOT_REGEX = /Google-Read-Aloud|Googlebot|bingbot|bot|crawler|spider|preview|WhatsApp|facebookexternalhit|HeadlessChrome/i;
 
-// Lightweight built-in User-Agent cleaner (No npm install needed)
+// Lightweight built-in User-Agent cleaner
 const parseDevice = (ua) => {
   if (!ua) return 'Unknown Device';
   let os = 'Unknown OS';
@@ -30,33 +30,29 @@ const parseDevice = (ua) => {
   return `${os} • ${browser}`;
 };
 
-// Resolve IP to City & Country (Free, zero-dependency)
+// Resolve IP to City & Country via HTTPS (Commercial-friendly, no API key needed)
 const lookupIp = async (ip) => {
   try {
-    const cleanIp = (ip || '').replace(/^::ffff:/, '');
+    const cleanIp = (ip || '').replace(/^::ffff:/, '').split(',')[0].trim();
     if (!cleanIp || cleanIp === '127.0.0.1' || cleanIp === '::1') return null;
 
-    const res = await fetch(`http://ip-api.com{cleanIp}?fields=status,countryCode,city`, {
-      signal: AbortSignal.timeout(2000),
-    });
+    const res = await fetch('https://ipwho.is' + cleanIp);
     const data = await res.json();
-    if (data.status === 'success') {
+    if (data && data.success) {
       return {
         city: data.city || 'Unknown',
-        country: data.countryCode || 'Unknown',
+        country: data.country_code || 'Unknown',
       };
     }
-  } catch { /* Fallback silently if lookup times out */ }
+  } catch (err) {
+    // Fallback silently if IP lookup fails
+  }
   return null;
 };
 
 // @desc    Get scan logs (admin dashboard)
 // @route   GET /api/scanlogs?search=
 exports.getScanLogs = asyncHandler(async (req, res) => {
-  // Automatically cleans out existing Google-Read-Aloud / bot rows from MongoDB
-  await ScanLog.deleteMany({
-  device: { $regex: BOT_REGEX },
-});
   const search = clean(req.query.search);
   let query = {};
 
@@ -95,7 +91,7 @@ exports.createScanLog = asyncHandler(async (req, res) => {
     return res.status(200).json({ message: 'Bot request ignored', ignored: true });
   }
 
-  // 2. Validate Batch & Bag ID
+  // 2. Validate Batch & Bag ID (Matches strict schema enum)
   let result = 'Unknown COA';
   const batch = await Batch.findOne({ 'coaDetails.coaId': coaId })
     .select('qcStatus startingBagId numberOfBags sampledBagId');
@@ -121,16 +117,6 @@ exports.createScanLog = asyncHandler(async (req, res) => {
   const country = ipData?.country || clean(req.body.country) || 'Unknown';
   const cleanDevice = parseDevice(rawUA);
 
-  // 4. Track Repeat Scans for the same Bag ID
-  let scanCount = 1;
-  if (bagId && result === 'Valid') {
-    const previousScans = await ScanLog.countDocuments({ coaId, bagId });
-    scanCount = previousScans + 1;
-    if (scanCount > 1) {
-      result = `Valid (Scan #${scanCount})`;
-    }
-  }
-
   await ScanLog.create({
     coaId,
     bagId,
@@ -143,5 +129,5 @@ exports.createScanLog = asyncHandler(async (req, res) => {
     device: cleanDevice,
   });
 
-  res.status(201).json({ message: 'Scan logged successfully', result, scanCount });
+  res.status(201).json({ message: 'Scan logged successfully', result });
 });

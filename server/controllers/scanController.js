@@ -86,11 +86,24 @@ exports.createScanLog = asyncHandler(async (req, res) => {
 
   if (!coaId) throwError('COA ID is required', 400);
 
-  // 1. Ignore Google-Read-Aloud and link previewers silently
+    // 1. Ignore Google-Read-Aloud and link previewers silently
   if (BOT_REGEX.test(rawUA)) {
     return res.status(200).json({ message: 'Bot request ignored', ignored: true });
   }
 
+  // 1b. Prevent React double-mount / rapid refresh duplicate logs within 15 seconds
+  const fifteenSecondsAgo = new Date(Date.now() - 15000);
+  const recentDuplicate = await ScanLog.findOne({
+    coaId,
+    bagId,
+    'location.ip': req.ip,
+    scannedAt: { $gte: fifteenSecondsAgo },
+  }).lean();
+
+  if (recentDuplicate) {
+    return res.status(200).json({ message: 'Duplicate scan ignored', ignored: true });
+  }
+  
   // 2. Validate Batch & Bag ID (Matches strict schema enum)
   let result = 'Unknown COA';
   const batch = await Batch.findOne({ 'coaDetails.coaId': coaId })
